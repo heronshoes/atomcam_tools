@@ -5,6 +5,8 @@ case "$1" in
     echo $(date +"%Y/%m/%d %H:%M:%S") ": Reboot & Start watchdog" >> /media/mmc/atomhack.log
     touch /tmp/boot_done # the watchdogs of rtspserver.sh and lighttpd.sh start working
     ip route | awk '/default/ { print $3 }' > /tmp/router_address
+    # logs on the SD card that survive an unexpected reboot (/media/mmc/sdlog)
+    /scripts/sdlog.sh start
   ;;
   stop)
     rm -f /tmp/boot_done # rcK runs this first: the watchdogs must not restart the servers during the shutdown
