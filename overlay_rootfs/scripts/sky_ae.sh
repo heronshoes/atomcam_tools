@@ -13,7 +13,8 @@
 # with dgain. Between 202 and 205 the AE expects x1.07 but the sensor steps about x1.2, so when the
 # wanted gain falls in that gap (cloudy nights) the AE flips between the two steps about once a
 # second and the frame brightness swings by 20%. Each cycle samples the gain HUNT_SAMPLES times;
-# when again flips between A < B at least HUNT_FLIPS times, the again cap is lowered to B - 1 so
+# when again flips between only two values A < B at least HUNT_FLIPS times, in two cycles in a row
+# (a single cycle may be the AE moving through several steps after a change), the cap is lowered to B - 1 so
 # that dgain makes the fine steps. When dgain under that cap rises to HUNT_RELEASE (x1.41 above A,
 # past the real step) or to the dgain cap, the AE wants more gain and the cap is restored.
 #
@@ -69,13 +70,18 @@ hunt() {
       ag = $2; dg = $3; if(dg >= 2147483648) dg -= 4294967296;
       if(n++) { if(ag != last) flips++; } else { lo = hi = ag; }
       if(ag < lo) lo = ag; if(ag > hi) hi = ag;
+      if(!(ag in seen)) { seen[ag] = 1; values++; }
       last = ag; line = $0;
     }
-    END { if(n) printf("%d %d %d %d %s\n", flips, lo, hi, dg, line); }')
+    END { if(n) printf("%d %d %d %d %d %s\n", flips, values, lo, hi, dg, line); }')
   [ -z "$res" ] && return
   set -- $res
-  flips=$1; lo=$2; hi=$3; dg=$4
-  shift 4
+  flips=$1; values=$2; lo=$3; hi=$4; dg=$5
+  shift 5
+  pair=
+  [ $flips -ge $HUNT_FLIPS -a $values -eq 2 ] && pair="$lo $hi"
+  prev=$HUNT_PREV
+  HUNT_PREV=$pair
   GAIN="$*"
   agcap=$(number video again)
   [ -z "$agcap" ] && return
@@ -95,11 +101,11 @@ hunt() {
       return
     fi
   fi
-  if [ $flips -ge $HUNT_FLIPS -a $hi -gt $lo -a $((hi - 1)) -lt $agcap ] ; then
+  if [ -n "$pair" -a "$pair" = "$prev" -a $((hi - 1)) -lt $agcap ] ; then
     cap=$((hi - 1))
     [ -f $CAPFILE ] && read orig x < $CAPFILE || orig=$agcap
     /scripts/cmd video again $cap > /dev/null && echo "$orig $cap" > $CAPFILE
-    log "again cap $agcap -> $cap: hunting $lo <-> $hi, $flips flips in $HUNT_SAMPLES samples (gain $GAIN)"
+    log "again cap $agcap -> $cap: hunting $lo <-> $hi, $flips flips in $HUNT_SAMPLES samples, twice (gain $GAIN)"
   fi
 }
 
