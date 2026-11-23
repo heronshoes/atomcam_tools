@@ -17,6 +17,10 @@
 # (a single cycle may be the AE moving through several steps after a change), the cap is lowered to B - 1 so
 # that dgain makes the fine steps. When dgain under that cap rises to HUNT_RELEASE (x1.41 above A,
 # past the real step) or to the dgain cap, the AE wants more gain and the cap is restored.
+# The pair A B is kept in PAIRFILE (it belongs to the sensor, so it holds across nights). Once known,
+# the cap is lowered as soon as a sample is at the edge of the gap (again B with dgain <= HUNT_NEAR,
+# or again A with dgain within B - A +- HUNT_NEAR), before the AE starts flipping. (A with a larger
+# dgain is the AE asking for more than B really gives, e.g. right after a release: no cap then.)
 #
 # The status is logged to /media/mmc/sdlog/sky_ae.log every minute (and at start / stop / cap changes):
 #   sky_pNN = luma of the percentile zone, threshold, number of sky zones (of 225), brightest zone,
@@ -40,6 +44,9 @@ CAPFILE=/tmp/sky_ae.cap
 HUNT_SAMPLES=${SKY_HUNT_SAMPLES:-10}
 HUNT_FLIPS=${SKY_HUNT_FLIPS:-3}
 HUNT_RELEASE=${SKY_HUNT_RELEASE:-16}
+HUNT_NEAR=${SKY_HUNT_NEAR:-1}
+# known hunting pairs "A B", one per line
+PAIRFILE=/media/mmc/sdlog/sky_ae.pairs
 
 log() {
   mkdir -p ${LOG%/*}
@@ -65,19 +72,26 @@ hunt() {
       /scripts/cmd video gain | head -1
       i=$((i + 1))
       usleep 200000
-    done | awk '
+    done | awk -v pairs="$(cat $PAIRFILE 2> /dev/null | tr '\n' ';')" -v near=$HUNT_NEAR '
+    BEGIN { np = split(pairs, p, ";"); }
     NF >= 5 {
       ag = $2; dg = $3; if(dg >= 2147483648) dg -= 4294967296;
       if(n++) { if(ag != last) flips++; } else { lo = hi = ag; }
       if(ag < lo) lo = ag; if(ag > hi) hi = ag;
       if(!(ag in seen)) { seen[ag] = 1; values++; }
       last = ag; line = $0;
+      # at the edge of a known gap: the upper step of the lowest such pair
+      for(i = 1; i <= np; i++) {
+        if(split(p[i], ab, " ") != 2) continue;
+        if((ag == ab[2] && dg <= near) || (ag == ab[1] && dg >= ab[2] - ab[1] - near && dg <= ab[2] - ab[1] + near))
+          if(!edge || ab[2] < edge) { edge = ab[2]; edgelo = ab[1]; }
+      }
     }
-    END { if(n) printf("%d %d %d %d %d %s\n", flips, values, lo, hi, dg, line); }')
+    END { if(n) printf("%d %d %d %d %d %d %d %s\n", flips, values, lo, hi, dg, edgelo, edge, line); }')
   [ -z "$res" ] && return
   set -- $res
-  flips=$1; values=$2; lo=$3; hi=$4; dg=$5
-  shift 5
+  flips=$1; values=$2; lo=$3; hi=$4; dg=$5; edgelo=$6; edge=$7
+  shift 7
   pair=
   [ $flips -ge $HUNT_FLIPS -a $values -eq 2 ] && pair="$lo $hi"
   prev=$HUNT_PREV
@@ -102,11 +116,19 @@ hunt() {
     fi
   fi
   if [ -n "$pair" -a "$pair" = "$prev" -a $((hi - 1)) -lt $agcap ] ; then
-    cap=$((hi - 1))
-    [ -f $CAPFILE ] && read orig x < $CAPFILE || orig=$agcap
-    /scripts/cmd video again $cap > /dev/null && echo "$orig $cap" > $CAPFILE
-    log "again cap $agcap -> $cap: hunting $lo <-> $hi, $flips flips in $HUNT_SAMPLES samples, twice (gain $GAIN)"
+    lower_cap $hi "hunting $lo <-> $hi, $flips flips in $HUNT_SAMPLES samples, twice (gain $GAIN)"
+    grep -qx "$pair" $PAIRFILE 2> /dev/null || echo "$pair" >> $PAIRFILE
+  elif [ $edge -gt 0 -a $((edge - 1)) -lt $agcap ] ; then
+    lower_cap $edge "at the edge of the known gap $edgelo <-> $edge (gain $GAIN)"
   fi
+}
+
+# lower the again cap below the step $1, keeping the cap from before
+lower_cap() {
+  cap=$(($1 - 1))
+  [ -f $CAPFILE ] && read orig x < $CAPFILE || orig=$agcap
+  /scripts/cmd video again $cap > /dev/null && echo "$orig $cap" > $CAPFILE
+  log "again cap $agcap -> $cap: $2"
 }
 
 loop() {
@@ -175,6 +197,7 @@ case "$1" in
     [ -f $PIDFILE ] && kill -0 $(cat $PIDFILE) 2> /dev/null && echo running || echo stopped
     cat $STATUS 2> /dev/null
     [ -f $CAPFILE ] && echo "again cap lowered against hunting (before, ours): $(cat $CAPFILE)"
+    [ -f $PAIRFILE ] && echo "known hunting pairs: $(cat $PAIRFILE | tr '\n' ',')"
   ;;
   *)
     echo "Usage: $0 {start|stop|status}"
