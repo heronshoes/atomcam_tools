@@ -198,7 +198,7 @@ static struct CommandTableSt VideoCommandTable[] = {
   { "aeweight",  &AEWeight }, // aeweight [<row>] | aeweight set <file>|all <0-8> : AE zone weights
   { "aefreeze",  &AEFreeze }, // aefreeze on|off
   { "expr",      &Expr }, // expr manual|auto <time>
-  { "bitrate",   &Bitrate }, // bitrate <ch> 10-3000(kbps)|auto
+  { "bitrate",   &Bitrate }, // bitrate <ch> 10-6000(kbps)|auto
   { "fps",       &Framerate }, // fps <ch> 1-30(fps)|auto
   { "jpegq",     &JpegQuality }, // jpegq 1-100
 };
@@ -718,7 +718,7 @@ static char *Bitrate(char *tokenPtr) {
     real_local_sdk_video_set_kbps(ch, appBitrate[ch]);
   } else {
     int kbps = atoi(p);
-    if((kbps < 10) || (kbps > 3000)) return "error";
+    if((kbps < 10) || (kbps > 6000)) return "error";
     userBitrate[ch] = kbps;
     fprintf(stderr, "video_set_kbps ch%d: %d\n", ch, userBitrate[ch]);
     real_local_sdk_video_set_kbps(ch, userBitrate[ch]);
