@@ -579,7 +579,7 @@ video again 0 -
 video dgain 0 -
 video gain
 video expr manual|auto <time>
-video bitrate <ch> 10-3000(kbps)|auto
+video bitrate <ch> 10-6000(kbps)|auto
 video fps <ch> 1-30(fps)|auto
 ```
 
@@ -635,6 +635,9 @@ video gainは現在のゲインと露出を表示する（読み出しのみ）�
 video exprは露出設定のauto/manualの切り替えだけど、manualだと安定しない。
 
 video bitrate, fpsはH264/H265のvbrのbitrateとフレームレート設定。
+
+video bitrateの上限は6000kbps。エンコーダー（ch0、1080p）は指定の3/4を目標、指定値を最大として符号化する。
+指定がバッファーの大きさで決まる約6075kbpsを超えると、エンコーダーがそこで頭打ちにする（2026/11/30、ATOM Cam Swing）。
 
 ##### hook point
 
