@@ -8,6 +8,8 @@
 # stays at its cap (video again / dgain); in twilight or moonlight the AE keeps the sky at its target.
 #
 # sky zones: luma <= the darkest SKY_PCT % of the zones x SKY_RATIO + SKY_MARGIN
+# The SKY_BORDER rows / columns at the edge of the frame are left out (weight 0, not in the
+# percentile): the wide lens leaves more noise in the corners and city lights often fall there.
 #
 # AE hunting: the analog gain only takes steps (e.g. 191, 202, 205, 215) and the AE fills the gaps
 # with dgain. Between 202 and 205 the AE expects x1.07 but the sensor steps about x1.2, so when the
@@ -23,8 +25,11 @@
 # dgain is the AE asking for more than B really gives, e.g. right after a release: no cap then.)
 #
 # The status is logged to /media/mmc/sdlog/sky_ae.log every minute (and at start / stop / cap changes):
-#   sky_pNN = luma of the percentile zone, threshold, number of sky zones (of 225), brightest zone,
+#   sky_pNN = luma of the percentile zone, threshold, number of sky zones (of those inside the border),
+#   brightest zone inside the border,
 #   gain = total(x256), again, dgain, exposure us, AE luma
+# While ZONEFLAG exists, every cycle also appends to ZONELOG_YYYYMMDD.log (for tuning, ~0.5 MB/h):
+#   HH:MM:SS total again dgain exposure_us luma cont bri zone(0,0) zone(1,0) .. zone(14,14)
 #
 # usage: sky_ae.sh start|stop|status
 
@@ -35,10 +40,13 @@ DEFAULT=$ITMP/aeweight.default
 STATUS=/tmp/sky_ae.status
 LOG=/media/mmc/sdlog/sky_ae.log
 LOG_EVERY=60
+ZONEFLAG=/media/mmc/sdlog/sky_ae.zonelog
+ZONELOG=/media/mmc/sdlog/sky_ae_zones
 INTERVAL=${SKY_INTERVAL:-5}
 SKY_PCT=${SKY_PCT:-20}
 SKY_RATIO=${SKY_RATIO:-1.25}
 SKY_MARGIN=${SKY_MARGIN:-4}
+SKY_BORDER=${SKY_BORDER:-2}
 # "<cap before> <our cap>" while the again cap is lowered against hunting
 CAPFILE=/tmp/sky_ae.cap
 HUNT_SAMPLES=${SKY_HUNT_SAMPLES:-10}
@@ -139,17 +147,23 @@ loop() {
     hunt
     if [ "$(/scripts/cmd video aezone)" = "ok" ] ; then
       # the weights file and a status line: threshold, number of sky zones
-      awk -v pct=$SKY_PCT -v ratio=$SKY_RATIO -v margin=$SKY_MARGIN -v w=$ITMP/sky_ae.w '
-      { for(i = 1; i <= NF; i++) { n++; z[n] = $i; s[n] = $i; } }
+      awk -v pct=$SKY_PCT -v ratio=$SKY_RATIO -v margin=$SKY_MARGIN -v border=$SKY_BORDER -v w=$ITMP/sky_ae.w '
+      {
+        for(i = 1; i <= NF; i++) {
+          x = n % 15; y = int(n / 15); n++; z[n] = $i;
+          in_[n] = (x >= border && x < 15 - border && y >= border && y < 15 - border);
+          if(in_[n]) s[++m] = $i;
+        }
+      }
       END {
-        if(n != 225) exit 1;
-        # sort a copy to find the percentile
-        for(i = 2; i <= n; i++) for(j = i; j > 1 && s[j - 1] > s[j]; j--) { t = s[j]; s[j] = s[j - 1]; s[j - 1] = t; }
-        k = int(n * pct / 100); if(k < 1) k = 1;
+        if(n != 225 || m < 1) exit 1;
+        # sort a copy of the zones inside the border to find the percentile
+        for(i = 2; i <= m; i++) for(j = i; j > 1 && s[j - 1] > s[j]; j--) { t = s[j]; s[j] = s[j - 1]; s[j - 1] = t; }
+        k = int(m * pct / 100); if(k < 1) k = 1;
         thr = s[k] * ratio + margin;
         sky = 0; line = "";
         for(i = 1; i <= n; i++) {
-          v = (z[i] <= thr) ? 8 : 0;
+          v = (in_[i] && z[i] <= thr) ? 8 : 0;
           if(v) sky++;
           # (busybox awk takes "line (...)" for a function call)
           if((i - 1) % 15) line = line " ";
@@ -157,7 +171,7 @@ loop() {
           if(i % 15 == 0) { print line > w; line = ""; }
         }
         close(w);
-        printf("%d %d %d %d\n", s[k], thr, sky, s[n]);
+        printf("%d %d %d %d\n", s[k], thr, sky, s[m]);
       }' $ITMP/aezone > $STATUS.tmp && {
         cur=$(cat $ITMP/sky_ae.w)
         if [ "$cur" != "$last" ] ; then
@@ -170,6 +184,10 @@ loop() {
         if [ $((now - logged)) -ge $LOG_EVERY ] ; then
           log "$line aecomp=$(number video aecomp)"
           logged=$now
+        fi
+        if [ -f $ZONEFLAG ] ; then
+          set -- $(date +"%Y%m%d %H:%M:%S")
+          echo "$2 $GAIN $(number video cont) $(number video bri) $(tr -s ' \n' '  ' < $ITMP/aezone)" >> ${ZONELOG}_$1.log
         fi
       }
     fi
