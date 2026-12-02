@@ -451,15 +451,15 @@ videoSpec:
   frameRate:
     title: frameRate
     tooltip: Set the number of frames per second. (1-28FPS)
-  bitrateMainAVC:
+  bitrateMain:
     title: Main bitrate
-    tooltip: Set the bitrate of Main HD. (300-2000bps)
+    tooltip: Set the bitrate of Main HD. (300-6000kbps)
   bitrateMainHEVC:
     title: MainHEVC bitrate
-    tooltip: Set the bitrate of Main H.265/HEVC HD. (300-2000bps)
+    tooltip: Set the bitrate of Main H.265/HEVC HD. (300-2000kbps)
   bitrateSub:
     title: Sub bitrate
-    tooltip: Set the bitrate of Sub 360p/320p. (100-500bps)
+    tooltip: Set the bitrate of Sub 360p/320p. (100-500kbps)
   timestampSize:
     title: Timestamp size
     tooltip: Set the size of the timestamp on Main HD (recordings and the preview on this page). Sub 360p is not changed.
