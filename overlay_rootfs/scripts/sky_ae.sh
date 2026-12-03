@@ -24,15 +24,27 @@
 # or again A with dgain within B - A +- HUNT_NEAR), before the AE starts flipping. (A with a larger
 # dgain is the AE asking for more than B really gives, e.g. right after a release: no cap then.)
 #
+# cont: the best cont keeps the floor of the clear sky just above black. It follows the sky luma
+# (p20 of the zones, before cont / bri), so cont is set from SKY_CONT_TABLE "p20:cont ..." (linear
+# between the points, the end values outside), held within SKY_CONT_MIN..SKY_CONT_MAX. p20 is smoothed
+# over about a minute; cont moves by 1 per cycle once it is 2 or more away, until it reaches the value.
+# The table is 2 above the best of the night 2026-12-02 (15 fps, exposure 2350 lines, H.264): a darker
+# sky with less noise. If someone else (a preset, a test) changes cont, the control stops until the next
+# start; stop puts back the cont from before the start if it is still ours. SKY_CONT=off turns it off.
+#
+# Settings can be put in /media/mmc/sky_ae.conf (shell, e.g. SKY_CONT=off), read at start.
+#
 # The status is logged to /media/mmc/sdlog/sky_ae.log every minute (and at start / stop / cap changes):
 #   sky_pNN = luma of the percentile zone, threshold, number of sky zones (of those inside the border),
 #   brightest zone inside the border,
-#   gain = total(x256), again, dgain, exposure us, AE luma
+#   gain = total(x256), again, dgain, exposure us, AE luma, cont = now / target
 # While ZONEFLAG exists, every cycle also appends to ZONELOG_YYYYMMDD.log (for tuning, ~0.5 MB/h):
 #   HH:MM:SS total again dgain exposure_us luma cont bri zone(0,0) zone(1,0) .. zone(14,14)
 #
 # usage: sky_ae.sh start|stop|status
 
+CONF=/media/mmc/sky_ae.conf
+[ -f $CONF ] && . $CONF
 PIDFILE=/var/run/sky_ae.pid
 # iCamera_app runs in the chroot /atom: its /tmp is /atom/tmp here
 ITMP=/atom/tmp
@@ -55,6 +67,13 @@ HUNT_RELEASE=${SKY_HUNT_RELEASE:-16}
 HUNT_NEAR=${SKY_HUNT_NEAR:-1}
 # known hunting pairs "A B", one per line
 PAIRFILE=/media/mmc/sdlog/sky_ae.pairs
+SKY_CONT=${SKY_CONT:-on}
+SKY_CONT_TABLE=${SKY_CONT_TABLE:-"12:159 15:171 18:180 21:188 25:195 28:200"}
+# below p20 17 the table is not yet measured (best was the lowest value swept, 176)
+SKY_CONT_MIN=${SKY_CONT_MIN:-176}
+SKY_CONT_MAX=${SKY_CONT_MAX:-200}
+# "<cont before start> <our cont>" while the cont control runs
+CONTFILE=/tmp/sky_ae.cont
 
 log() {
   mkdir -p ${LOG%/*}
@@ -72,6 +91,55 @@ release_cap() {
   rm -f $CAPFILE
   [ "$(number video again)" = "$cap" ] && /scripts/cmd video again $orig > /dev/null
   log "again cap $cap -> $orig: $*"
+}
+
+# put cont back if it is still ours
+release_cont() {
+  [ -f $CONTFILE ] || return
+  read orig ours < $CONTFILE
+  rm -f $CONTFILE
+  [ "$(number video cont)" = "$ours" ] && /scripts/cmd video cont $orig > /dev/null
+  log "cont $ours -> $orig: $*"
+}
+
+# cont from the smoothed p20 ($1); sets CONT_NOW / CONT_TARGET for the status line
+cont_control() {
+  CONT_NOW=$(number video cont); CONT_TARGET=
+  [ "$SKY_CONT" = "on" -a -n "$CONT_NOW" -a -n "$1" ] || return
+  if [ -z "$CONT_SET" ] ; then
+    CONT_SET=$CONT_NOW
+    P20X64=$(($1 * 64))
+    echo "$CONT_NOW $CONT_SET" > $CONTFILE
+    log "cont control: from $CONT_NOW, table $SKY_CONT_TABLE, $SKY_CONT_MIN..$SKY_CONT_MAX"
+  fi
+  if [ "$CONT_NOW" != "$CONT_SET" ] ; then
+    log "cont $CONT_SET -> $CONT_NOW set by others: cont control stops"
+    rm -f $CONTFILE
+    SKY_CONT=off
+    return
+  fi
+  # about 1 minute: 1/8 per cycle
+  P20X64=$((P20X64 + ($1 * 64 - P20X64) / 8))
+  CONT_TARGET=$(awk -v p=$P20X64 -v t="$SKY_CONT_TABLE" -v lo=$SKY_CONT_MIN -v hi=$SKY_CONT_MAX 'BEGIN {
+    p /= 64; n = split(t, a, " ");
+    for(i = 1; i <= n; i++) { split(a[i], b, ":"); x[i] = b[1]; y[i] = b[2]; }
+    if(p <= x[1]) v = y[1];
+    else if(p >= x[n]) v = y[n];
+    else for(i = 1; i < n; i++) if(p <= x[i + 1]) { v = y[i] + (y[i + 1] - y[i]) * (p - x[i]) / (x[i + 1] - x[i]); break; }
+    v = int(v + 0.5); if(v < lo) v = lo; if(v > hi) v = hi;
+    print v;
+  }')
+  [ -z "$CONT_TARGET" ] && return
+  d=$((CONT_TARGET - CONT_NOW))
+  if [ $d -ge 2 -o $d -le -2 ] || [ -n "$CONT_MOVING" -a $d -ne 0 ] ; then
+    [ $d -gt 0 ] && new=$((CONT_NOW + 1)) || new=$((CONT_NOW - 1))
+    if /scripts/cmd video cont $new > /dev/null ; then
+      CONT_SET=$new; CONT_NOW=$new; CONT_MOVING=1
+      read orig x < $CONTFILE; echo "$orig $new" > $CONTFILE
+    fi
+  else
+    CONT_MOVING=
+  fi
 }
 
 # sample the gain about every 0.2 s; sets GAIN (last sample) and acts on hunting
@@ -141,6 +209,7 @@ lower_cap() {
 
 loop() {
   last=
+  CONT_SET=; CONT_MOVING=
   logged=0
   while true ; do
     GAIN=
@@ -178,7 +247,9 @@ loop() {
           /scripts/cmd video aeweight set /tmp/sky_ae.w > /dev/null && last="$cur"
         fi
         [ -z "$GAIN" ] && GAIN=$(/scripts/cmd video gain | head -1)
-        line="sky_p${SKY_PCT},threshold,zones,max=$(tr ' ' ',' < $STATUS.tmp) gain=$(echo $GAIN | tr ' ' ',') again_cap=$(number video again)"
+        read p20 x < $STATUS.tmp
+        cont_control $p20
+        line="sky_p${SKY_PCT},threshold,zones,max=$(tr ' ' ',' < $STATUS.tmp) gain=$(echo $GAIN | tr ' ' ',') again_cap=$(number video again) cont=$CONT_NOW/$CONT_TARGET"
         echo "$(date +"%H:%M:%S") $line" > $STATUS
         now=$(cut -d. -f1 /proc/uptime)
         if [ $((now - logged)) -ge $LOG_EVERY ] ; then
@@ -208,6 +279,7 @@ case "$1" in
     [ -f $PIDFILE ] && kill $(cat $PIDFILE) 2> /dev/null
     rm -f $PIDFILE
     release_cap "stop"
+    release_cont "stop"
     log "stop"
     [ -f $DEFAULT ] && /scripts/cmd video aeweight set /tmp/${DEFAULT##*/} > /dev/null
   ;;
@@ -215,6 +287,7 @@ case "$1" in
     [ -f $PIDFILE ] && kill -0 $(cat $PIDFILE) 2> /dev/null && echo running || echo stopped
     cat $STATUS 2> /dev/null
     [ -f $CAPFILE ] && echo "again cap lowered against hunting (before, ours): $(cat $CAPFILE)"
+    [ -f $CONTFILE ] && echo "cont control (before, ours): $(cat $CONTFILE)"
     [ -f $PAIRFILE ] && echo "known hunting pairs: $(cat $PAIRFILE | tr '\n' ',')"
   ;;
   *)
