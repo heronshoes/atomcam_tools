@@ -28,11 +28,13 @@
 # (p20 of the zones, before cont / bri), so cont is set from SKY_CONT_TABLE "p20:cont ..." (linear
 # between the points, the end values outside), held within SKY_CONT_MIN..SKY_CONT_MAX. p20 is smoothed
 # over about a minute; cont moves by 1 per cycle once it is 2 or more away, until it reaches the value.
-# The table is 2 above the best of the night 2026-12-02 (15 fps, exposure 2350 lines, H.264): a darker
-# sky with less noise. If someone else (a preset, a test) changes cont, the control stops until the next
-# start; stop puts back the cont from before the start if it is still ours. SKY_CONT=off turns it off.
+# The table and its limits are in /etc/sky_ae.conf (how they were found is noted there); without a
+# table the cont is left alone. If someone else (a preset, a test) changes cont, the control stops
+# until the next start; stop puts back the cont from before the start if it is still ours.
+# SKY_CONT=off turns it off.
 #
-# Settings can be put in /media/mmc/sky_ae.conf (shell, e.g. SKY_CONT=off), read at start.
+# Settings (shell) are read at start from /etc/sky_ae.conf, then /media/mmc/sky_ae.conf, which
+# overrides it (e.g. SKY_CONT=off or another SKY_CONT_TABLE) and holds across firmware updates.
 #
 # The status is logged to /media/mmc/sdlog/sky_ae.log every minute (and at start / stop / cap changes):
 #   sky_pNN = luma of the percentile zone, threshold, number of sky zones (of those inside the border),
@@ -43,8 +45,10 @@
 #
 # usage: sky_ae.sh start|stop|status
 
-CONF=/media/mmc/sky_ae.conf
-[ -f $CONF ] && . $CONF
+CONFS="/etc/sky_ae.conf /media/mmc/sky_ae.conf"
+for f in $CONFS ; do
+  [ -f $f ] && . $f
+done
 PIDFILE=/var/run/sky_ae.pid
 # iCamera_app runs in the chroot /atom: its /tmp is /atom/tmp here
 ITMP=/atom/tmp
@@ -68,10 +72,8 @@ HUNT_NEAR=${SKY_HUNT_NEAR:-1}
 # known hunting pairs "A B", one per line
 PAIRFILE=/media/mmc/sdlog/sky_ae.pairs
 SKY_CONT=${SKY_CONT:-on}
-SKY_CONT_TABLE=${SKY_CONT_TABLE:-"12:159 15:171 18:180 21:188 25:195 28:200"}
-# below p20 17 the table is not yet measured (best was the lowest value swept, 176)
-SKY_CONT_MIN=${SKY_CONT_MIN:-176}
-SKY_CONT_MAX=${SKY_CONT_MAX:-200}
+SKY_CONT_MIN=${SKY_CONT_MIN:-0}
+SKY_CONT_MAX=${SKY_CONT_MAX:-255}
 # "<cont before start> <our cont>" while the cont control runs
 CONTFILE=/tmp/sky_ae.cont
 
@@ -105,7 +107,7 @@ release_cont() {
 # cont from the smoothed p20 ($1); sets CONT_NOW / CONT_TARGET for the status line
 cont_control() {
   CONT_NOW=$(number video cont); CONT_TARGET=
-  [ "$SKY_CONT" = "on" -a -n "$CONT_NOW" -a -n "$1" ] || return
+  [ "$SKY_CONT" = "on" -a -n "$SKY_CONT_TABLE" -a -n "$CONT_NOW" -a -n "$1" ] || return
   if [ -z "$CONT_SET" ] ; then
     CONT_SET=$CONT_NOW
     P20X64=$(($1 * 64))
@@ -271,7 +273,7 @@ case "$1" in
     [ -f $PIDFILE ] && kill -0 $(cat $PIDFILE) 2> /dev/null && exit 0
     # keep the weights to restore at stop
     [ -f $DEFAULT ] || { /scripts/cmd video aeweight > /dev/null && cp $ITMP/aeweight $DEFAULT; }
-    log "start"
+    log "start, settings:" $(ls $CONFS 2> /dev/null)
     loop < /dev/null > /dev/null 2>&1 &
     echo $! > $PIDFILE
   ;;
