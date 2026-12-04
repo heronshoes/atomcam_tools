@@ -1,994 +1,265 @@
 # atomcam_tools
 
-これはATOMCam/ATOMCam2/AtomSwing/WyzeCamV3の機能を拡張するツールキットです。  
-標準的な機能に満足できないユーザーが、各自の責任において機能を拡張するためのツール・スクリプトをまとめたものです。  
-利用にあたって、当然のことながらカメラメーカへの問い合わせなどは厳に慎んでください。  
-それ以外、自由に利用できますが、仮に悪用し、他人へ迷惑をかけた場合の責任は、その設定を行った者が負うべきものであることを理解してください。  
-質問、動作不具合、機能のリクエストは　Issues を立ててください。
-
-<br>
-
-AtomSwingの画面
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/camera.jpg" /></kbd>
-
-WyzeCamV3の画面
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/wyzecam.jpg" /></kbd>
-
-<br>
-
-## 実現される機能
-- WebUI (Port: 80)
-  - ATOMCamのアプリから設定できない追加機能について設定します。
-  - アカウントとパスワードを設定可能です。
-
-- CIFS(Samba4.0)サーバー(Port:137,138,139,445)
-  - SD-Cardの保存されている映像のフォルダーをLAN内にguestアカウントで共有します。
-
-- Web経由でSD-Cardの記録映像を見ることができます。
-
-- NASへの保存
-  - CIFS(smb)プロトコルでNASへSD-Cardへ保存している映像と同じものを保存します。
-  - SMB1.0はSecurity的に非推奨のため対応しません。2.0以上に対応のNASを使用してください。
-
-- Time Lapse録画
-
-  - 定期的に周期と回数を指定してTime Lapse録画を実行します。
-  - SD-Cardのtime_lapse/フォルダに中間ファイルを生成し、最後にmp4に変換して指定メディアに記録します。
-
-- RTSPServer(Port:8554,8080)
-  - RTSP streaming を送出します。
-  - AtomCamの場合、Main(video0)に1080p AVC/HEVC、Sub(video1)に360p HEVCを出しています。
-  - WyzeCamV3の場合、Main(video0)に1080p AVC、Sub(video1)に320p AVCを出しています。
-
-- ONVIF機能(Port:80)
-  - ONVIF対応のNVR（Frigateで動作確認）から、映像の取得とイベント受信ができます。
-  - AtomSwingの場合はPTZ（パン/チルトの相対移動、連続移動、停止、プリセット、ホームポジション）も操作できます。Frigateのautotrackingで使えます。
-
-- avahi(mDNS)機能(Port:5353)
-  - microSDカードのhostnameファイルを編集することでデバイス名を変更できます（WebUIからも変更可能）
-  - hostnameの命名規則は英数と-(hyphen)のみ（RFC952,1123で規定)です。\_(underscore)は使用できません。defaultはatomcamになっています。
-  - mDNS対応しているOS（Windows10以降/MacOS/avahi入りlinux）からは[hostname].localでアクセスできるようになります。
-
-- sshd (Port:22)
-  - microSDカードのroot directoryにsshの公開鍵をauthorized\_keysの名前のファイルで置いてください。rootアカウントなのでパスワードではloginできない設定になっています。
-  - ssh root@[ATOMCamのIPアドレス] or ssh root@[hsotname].local でloginできます。
-
-- webHook機能
-  - 各種イベント発生時に指定したURLにpostで通知します。
-
-- 動体検知アラームの不感知期間を短縮
-
-  - Atomcamの動体検知は一度検知すると５分間検知しない仕様ですが、この検知しない期間を30秒に短縮します。
-  - メーカーへの迷惑防止のためCloudへの通知、video/jpegのuploadは５分以内の再送をブロックしています。このため、アプリへの通知も５分以内の再検知時は通知されません。
-  - SD-Card, NASには記録されます。(検知時の12秒間のファイル、検知時を含む１分間のファイル共）
-  - webHook機能もイベントごとに発生します。必要な場合はwebHook経由で通知を組んでください。RasberryPi上でNode-REDを動かすのがお手軽です。
-
-- atomcam_toolsのupdate機能
-  - GitHubのLatestイメージをダウンロードして更新する機能です。
-  - 回線状況にもよりますが、３分程度かかります。
-  - AtomCamのFWのupdateはWebUIからはできません。アプリからupdateをしてください。
-
-- AtomCamのFW update対応
-  - アプリからAtomCamのFW updateをするときにSD-Cardを抜かなくてもできるようになりました。
-  - 商品とのubootと同じシーケンスでflashメモリ内の領域の消去と書き込みが行われます。
-  - update途中で電源が落ちることがないよう気をつけてください。
-
-- AtomSwingのpan/tilt制御
-
-  - WebUIからのpan/tilt操作
-
-    但し自動追跡をonにしていると映像が動くことで物体認識して取り合いになります。
-
-  - pan/tilt座標系の初期化のためのリセット動作をするボタンをメンテナンスに追加
-
-- AtomSwingのクルーズシーケンス制御
-
-  - WebUIからのpan/tiltと待ち時間の登録
-  - 待ち時間中の動体検知、動体追尾の選択
-
-- iCamera_app起動後に実行するshell-scriptの追加
-
-  - SD-Cardにpost_icamera.shファイルが存在すると実行
-  - RootFSがReadOnlyになったため、hook pointとして追加
-
-- FAT32＋exFAT構成に対応(FAT32上限の2TB以上のSD-Cardを使いたい場合)
-
-  - **但し、256GB以上のメディアではAtomCamのFWのbugでSD-Cardのrecordフォルダのファイルが消されていきます** 
-    - [SD-Cardのrecord以下のファイルが保存日数前に削除される #91](https://github.com/mnakada/atomcam_tools/issues/91#top)
-
-  - u-bootがFATFSしか見えないので、以下の構成でSD-Cardにpartitionを切った構成に対応
-  - 1st partition : FATFS boot  将来の余裕をみて16MB以上
-    - factory_t31_ZMC6tiIDQNのみ入れる
-  - 2nd partition : ExFAT atomtools (残りのサイズ）
-    - 残りのrootfs_hack.squashfs, hostname, authorized_keys, etcを入れてください
-
-- Videoのbitrateの設定
-
-  - MainのHDのチャンネルは300~2000bpsの範囲
-    - 高い値にすると負荷が増えます
-  - Subの360p/320pのチャンネルは100~500bpsの範囲
-    - 高い値にすると負荷が増えます
-
-- Videoのframerateの設定
-
-  - 1~30fpsの範囲
-    - 25くらいまでが妥当、それ以上を設定するとたまに間に合わなくなって動作がおかしくなります
-
-- HomeKit対応
-
-  - Apple HomeKitのアクセサリーとして機能します
-  - 登録の途中で認証されていないデバイスとでますが、そのまま登録してください。
-
-- RTMP(YouTube live)対応
-
-  - YouTube Liveへの配信を直接できます。
-
-- WebRTC対応(port:8555)
-
-  - WebRTC配信に対応します。（LAN内のみ）
-
-- モバイルアプリの設定（全てではない）に対応しました。
-
-  - GUIが複雑になるものは対応していません。
-
-- watermarkの置き換え対応
-
-  - 左下のwatermark(ロゴ)の置き換えに対応しました。
-
-
-<br>
-
-
-## セキュリティに関わる重要事項
-上記項目に書いてある各ポートが利用可能となります。  
-現時点ではこのポートはセキュリティ上の懸念材料となりますので、  
-ネットワークのセキュリティーを各自十分に保つように心がけてください。
-WebUI、video、jpegに関してはLAN内からは自由に見える設定になっています。
-sshは物理的にSD-Cardへアクセスして公開鍵を書かないとloginできないようにしています。
-ただし、ATOMCamはSSID,passwordを平文でカメラ内のフラッシュメモリ（SD-Cardではない）に保存しているのでカメラを盗難されて中を見られるとWiFiにアクセスされる可能性がありますのでご注意ください。
-
-<br>
-
-## ファームウェアの更新の注意
-
- atomcam_toolsは以下のATOMCamのVersionで動作確認しています。更新した場合機能が使えなくなることもあるのでご注意ください。
- 申し訳ありませんが、検証環境を維持しきれないのでATOMCam2とATOMSwingの最新Verのみの確認とさせてください。
- （それ以前のVerやATOMCam, WyzeCamV3(Ver.4.36.9.139)で動かないわけではないけど未確認）
-
-ATOMCam2 Ver.4.58.0.180
-
-ATOMSwing Ver.4.37.1.182
-
-<br>
-
-
-## 関連記事
-
-Qiitaに少し解説を書いています。
-
-[Qiita.com ATOMCam2を少し改造して導入してみた](https://qiita.com/mnakada/items/7d0fbcb6e629e1ddbd0c)
-
-[Qiita.com AtomSwingを少し改造して遊んでみた](https://qiita.com/mnakada/items/5da19a302b0f7521f225)
-
-[atomcam_toolsのtimelapseの負荷低減](https://qiita.com/mnakada/items/eddbf8b6f0095e279095)
-
-[atomcam_toolsのHomeKit, RTMP対応](https://qiita.com/mnakada/items/00747fdf048f18a787ff)
-
-[ATOMSwingのtimelapseで星座追尾](https://qiita.com/mnakada/items/e2337f7b73e3a9e1539c)
-
-[atomcam_toolsのMobileApp代替機能の実装](https://qiita.com/mnakada/items/310954397db6f16fe0b5)
-
-[Devinがatomcam_toolsの構造を説明してくれるページ](https://deepwiki.com/mnakada/atomcam_tools)
-
-[Devinがatomcam_toolsの構造を説明してくれるページ-日本語翻訳-](https://translate.google.com/translate?sl=auto&tl=ja&u=https://deepwiki.com/mnakada/atomcam_tools)
-
-（linkが途切れるので上の英語のページを開いてブラウザの翻訳機能で見た方がいいかも）
-
-<br>
-
-## 使用法
-
-https://github.com/mnakada/atomcam_tools/releases/latest
-
-からatomcam_tools.zipをダウンロードし、適当なツールで解凍します。
-<img src="https://github.com/mnakada/atomcam_tools/blob/images/extract.png">
-
-解凍されて出てきたすべてのファイルを、ATOMCamで使用可能なmicroSDカードのルートフォルダに保存します 。
-
-**複数台運用する場合はhostnameを修正して重複しない様に設定してください。**
-
-保存したmicroSDカードをATOMCamに入れて電源を入れます。
-
-**SD-Cardはできるだけ高速なものをFAT-FSで使用してください。**
-
-AtomCamのu-bootがexFATに対応していないため、exFATだとhackが認識されず起動されません。
-
-また、メモリ不足をSD-Card上のswapで補っているため、遅いメディアだと負荷が高くなりすぎてうまく動かない事があります。（Class10以上を推奨）
-
-<br>
-
-
-## Web設定画面
-
- http://atomcam.local を開くと設定画面にアクセスできます。
-
-mDNS未対応で開けない場合は、ATOMCam純正アプリや、IPアドレス確認ツールなどでATOMCamのIPアドレスを確認し、 ブラウザで http://[ATOMCamのIPアドレス] を開きます。
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/camera.jpg" /></kbd>
-
-上のタイトル帯には左にタイトルとtoolsのVer.、真ん中にCameraの種類とVer.、その右にカメラ内の時間、右端に言語設定とこの説明ページへのlinkボタンがあります。
-
-左側には各ページの切り替えのタブがあります。ここを選択する事でページが切り替わります。
-
-以下、各タブのページの説明になります。
-
-<br>
-
-### カメラ画像
-
-最初に上記のカメラ画像のページが開きます。
-
-AtomSwingの場合はPan/Tiltのスライダーがカメラ画面の左と下に表示され、つまんで動かす事ができます。
-
-AtomCam / WyzeCamV3の場合はスライダーは表示されません。
-
-右下にはナイトビジョンのon/auto/offの切り替えボタンがあります。
-
-<br>
-
-### カメラ設定（ATOMCam/ATOMSwingのみ）
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/CameraSettings.jpg" /></kbd>
-
-ATOMアプリのカメラの設定項目の機能をWebからも設定できるようにしました。
-
-このページの設定はATOMアプリ同様に切り替えたタイミングでカメラに反映されるため、右下の設定ボタンはありません。
-
-#### 機能設定
-
-##### - ナイトビジョン
-
-ナイトビジョンのon/auto/offの切り替えをします。
-
-onにすると暗視の白黒画像、offにするとカラー画像、autoにすると環境に応じて自動切り替えになります。
-
-##### - 切り替えタイミング（auto選択時のみ)
-
-ナイトビジョンがautoの時の切り替えタイミングの設定です。
-
-切り替えタイミングを暗い／非常に暗いから選択します。
-
-##### - 赤外線ライト（on/auto選択時のみ）
-
-ナイトビジョンの時に赤外線ライトを点灯するかどうかの選択です。
-
-#### 検出設定
-
-##### - モーション検知
-
-モーション検知でモーション検知録画をするかどうかの設定です。
-
-ここをonにしていないと録画設定のモーション検知録画が動作しません。
-
-##### - 感度調整
-
-モーション検知の感度を高／中／低から選択します。
-
-##### - 検知エリア
-
-モーション検知を全領域と選択範囲で検知するかを切り替えます。
-
-選択範囲にした場合は画面のオレンジの枠で選択範囲を設定します。
-
-##### - サウンド検出
-
-サウンド検出でモーション検知録画をするかどうかの設定です。
-
-##### - 感度調整
-
-サウンド検出の感度を高／中／低から選択します。
-
-##### - 火災／CO警報機音検知
-
-火災／CO警報機音検知でモーション録画をするかどうかの設定です。
-
-##### - モーションタグ
-
-モーション検知時に緑色の枠を表示します。
-
-##### - 録画モード
-
-連続録画の記録をモーション検知してなくても録画するか、検知時のみ行うか、録画しないかの設定です。
-
-#### その他
-
-##### - ステータスランプ
-
-正面のLEDの点灯を設定します。
-
-##### - 画像180度反転
-
-画像を180°回転させます。
-
-##### - 録音
-
-録画に音声を記録するかどうかを設定します。
-
-##### - タイムスタンプ
-
-画面右側のタイムスタンプの表示を設定します。
-
-##### - ロゴ
-
-画面左側のwatermark(ロゴ)の表示を設定します。
-
-defaultは　atomcam_tools　の文字がロゴの代わりに表示されます。
-
-ロゴの変更はシステム設定からできます。
-
-元々のATOMのロゴに戻すにはSD-Cardのwatermark.bgraを削除して空のwatermark.brga ファイルを置いてください。
-
-#### 詳細設定
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/AdvancedSettings.jpg" /></kbd>
-
-##### - 諸々設定
-
-カメラのISPの設定値を変更します。変更は即時反映されて再起動後も引き継がれます。
-
-defaultの設定に戻す場合は右側のrefreshボタンを押してください。
-
-色々画質変更できるのですが、contrast~sharpness以外は詳細わからないので説明は割愛します。
-
-それぞれのタイトルはSDKのAPIのコメントからとっています。
-
-（カメラの設定に詳しい方いたらIssuesにでもコメント上げてもらえれば追記します）
-
-<br>
-
-### SD Card
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/sdcard.jpg" /></kbd>
-
-カメラ内のSD-Cardの映像記録のフォルダーにアクセスできます。
-
-alarm_recordはモーション検知録画、recordは連続録画、time_lapseはタイムラプスの保存されているフォルダーです。
-
-ファイルをクリックすることでmp4, jpegファイルを開くことができます。
-
-smbアクセスでSD-Cardを開くよりもこちらで開く方が負荷が少ないです。
-
-##### <br>
-
-### 録画設定
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/recording.jpg" /></kbd>
-
-#### 連続録画
-
-SD-Card/NASのrecordフォルダーに１分ごとのファイルが記録されます。
-
-モバイルアプリからアクセスされるためSD-Cardのファイル名は変更できません。そのため保存するパスの設定はできません。
-
-#### モーション検知録画
-
-ATOMCamアプリで設定した検出時にクラウドサーバーに保存される12秒の映像と静止画をSD-Card/NASにも記録します。記録されるフォルダーは alarm_record です。
-
-！！！　「ファイルの自動削除」で保存日数を指定しないと一杯になっても削除されません　！！！
-
-以下、各録画項目内の設定です。
-
-##### - SD-Card録画
-
-SD-Cardへの記録をします。
-
-##### - NAS録画
-
-NASへの記録をします。
-
-##### - 保存するPATH
-
-指定フォルダ以下のファイルのPATHを指定します。最後に拡張子が自動的に付加されます。
-
-書式はstrftimeの指定形式です。最後の/以降はファイル名として後ろに.mp4が付加されます。
-
-例えば %Y%m%d/%H%M%S を指定すると/alarm_record/20211128/223000.mp4 というようなファイルが作られます。 
-
-フォルダがない場合は自動で作成します。
-
-##### - ファイルの自動削除
-
-保存日数で指定した日を超えたファイルを自動削除する機能です。
-
-自動で削除したくない場合はoffにしてください。
-
-容量にご注意ください。
-
-##### - 保存日数
-
-録画ファイルを保存しておく日数です。この日数経過すると自動的に削除されます。
-
-##### - 録画スケジュール
-
-スケジュールを選ぶと、曜日と時間帯を指定する項目が追加されます。
-
-映像を記録する時間帯を設定します。
-
-右端のー/＋で指定項目を削除/追加できます。複数の項目はor条件で効きます。
-
-##### - JPEG記録の停止
-
-SD-Card/NASのrecordディレクトリへのJPEGファイルの記録を停止します。
-
-offの場合、JPEGファイルはmp4ファイルと同じPATHに拡張子.jpegで保存されます。SD-Card録画がoffの場合、SD-CardにはJPEGファイルを残しません。
-
-##### - JPEG記録の停止（モーション検知録画）
-
-SD-Card/NASのalarm_recordディレクトリへのJPEGファイルの記録を停止します。
-
-WebhookへのJPEGの送信はそのまま行います。
-
-<br>
-
-### タイムラプス設定
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/timelapse.jpg" /></kbd>
-
-SD-Card/NASに指定した一定時間毎に映像を記録します。早送りのような映像が作成できます。
-
-指定した全記録が終わるまではmp4ファイルが完成しません。
-
-設定項目は下記以外は録画設定と同じです。
-
-##### - サンプリング設定
-
-開始する曜日と時間を指定します。
-
-録画の完了する時間が計算されますが、この時刻の後にmp4への変換処理をするので次の録画スタートまで５分以上間を空けてください。
-
-開始時刻から周期と回数で指定された枚数の記録をとり指定されたフレームレートの録画ファイルを生成します。
-
-右側の＋／ーで設定項目を増減できます。
-
-**サンプリングの時間設定が重ならない様に設定してください。**
-
-開始時間に他のサンプリングが実行中の場合、そのサンプリングはskipされます。
-
-##### - 出力fps
-
-出力ファイルの再生フレームレートを指定します。数値は1秒間の表示枚数です。
-
-##### - 動作状態
-
-動作中は進捗を表示します。
-
-##### - 中止
-
-動作中に停止したい場合は、Lockを外して中止ボタンを押してください。
-
-mp4ファイルを生成して中止します。
-
-<br>
-
-### メディア設定
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/media.jpg" /></kbd>
-
-#### SD-Card設定
-
-##### - smbアクセス
-
-onにするとSD-Cardの /record, /time_lapse, /alarm_record をSamba4.0でデバイス名のネットワークフォルダとしてLAN内に公開します。
-
-NetBIOSは使わないので、Windowsのネットワークの一覧には表示されません。 `\\<デバイス名>.local` で接続してください。
-
-​	**※ 負荷が重いためストリーミングRTSPと同時使用は推奨しません。**
-
-　　　**Webアクセスの方が負荷が少ないです。**
-
-##### - 録画を直接記録
-
-offにすると一旦RAM-Diskにファイルを生成してからSD-Cardにコピーします。
-
-onにするとSD-Cardに直接ファイルを生成します。
-
-SD-Cardのスピードや各種設定によって最適な設定が分からないため設定を変えて試してください。
-
-SD-Cardに記録される常時録画かモーション検知録画のファイルに効果があります。
-
-##### - SD-Card消去
-
-SD-Cardのrecord, alarm_record, time_lapseフォルダの中身を消去します。
-
-SD-Cardにtoolが入っているため、アプリからのSD-Cardのフォーマットをdisableしています。
-
-その代替手段として用意しています。
-
-Lockスイッチを解除してからEraseボタンを押してください。
-
-<br>
-
-#### NAS設定
-
-##### - ネットワークPATH
-
-NASのホスト名＋フォルダー名を//\[ホスト名]/[フォルダー名] の形式で指定します。
-
-##### - アカウント
-
-NASにアクセスするためのアカウント（ユーザー名）を指定します。
-
-##### - パスワード
-
-NASにアクセスするためのパスワードを指定します。（このパスワードは生値でSD-Cardに保存されます）
-
-<br>
-
-### 配信設定
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/streaming.jpg" /></kbd>
-
-#### RTSP
-
-**※ 負荷が重いためSD-Cardのネットワークアクセスと同時使用は推奨しません。**
-
-**画面は説明のために全てonにしていますが、配信自体も処理が重たい為使わないところはできるだけoffにしてください。**
-
-####  Main
-
-Main(video0)側のRTSPストリーミングを行います。 
-
-HD AVCの出力になります。
-
-##### - 音声
-
-Main側の音声を切り替えます。
-
-音声を配信したくない場合はoffに、HomeKitとWebRTCはOPUS、RTMPはAACを選択します。RTSPだけを使う場合はどれでも構いません。
-
-##### - URL
-
-Main側のVLC media playerの「ネットワークストリーミングを開く」で入力するURLが表示されます。
-
-####  Main HEVC (ATOMCamのみ)
-
-Main(video2)側のRTSPストリーミングを行います。 
-
-HD HEVCの出力になります。
-
-##### - 音声
-
-Main HEVC側の音声を切り替えます。
-
-RTSPのみの対応なので音声はどれでも構いません。
-
-##### - URL
-
-Main HEVC側のVLC media playerの「ネットワークストリーミングを開く」で入力するURLが表示されます。
-
-#### Sub
-
-Sub(video1)側のRTSPストリーミングを行います。 
-
-360p/320pの出力になります。
-
-##### - 音声
-
-Sub側の音声を切り替えます。
-
-RTSPのみの対応なので音声はどれでも構いません。
-
-##### - URL
-
-Sub側のVLC media playerの「ネットワークストリーミングを開く」で入力するURLが表示されます。
-
-#### RTSP over HTTP
-
-RTSPをUDPでなくHTTP経由で送出します。
-
-AtomCamからPCまでの経路でのパケット伝送が保障されますが、再送により遅延が発生する可能性があります。
-
-変更するとRTSP Main/SubのURLが変わります。
-
-#### パスワード認証
-
-RTSPにパスワード認証を要求します。
-
-##### - アカウント
-
-RTSPのアカウントを設定します。
-
-##### - パスワード
-
-RTSPのパスワードを設定します。
-
-#### ONVIF
-
-ONVIFのOn/Offを設定します。Onにするとlighttpd(Port:80)でONVIFサーバが起動し、WS-Discoveryでもカメラが検出されます。
-
-接続先は`http://[ATOMCamのIPアドレス]/onvif/device_service`です。
-
-ONVIFは有効なRTSPストリームを公開します。RTSPが選択されていない場合は、設定保存時にRTSP Mainをonにします。
-
-##### - アカウント / パスワード
-
-ONVIFの認証(WS-Security)を設定します。
-
-設定しない場合は認証なしでLAN内の誰でもカメラを操作できます（AtomSwingではパン/チルトも）。LANを信頼できない場合は必ず設定してください。
-
-アカウントを空にしたままでもサーバはWS-SecurityのUsernameTokenを要求します。Frigateでは`user: ""`と`password: ""`を設定してください（項目を省略するとエラーになります）。
-
-##### - Mainストリーム
-
-Main AVCとMain HEVCの両方が有効な場合に、ONVIFで優先して公開する1080pストリームを選択します。
-
-##### - すべてのイベントをモーションとして通知
-
-NVRの互換性のため、サウンド検出と警報音検出もモーションイベントとして通知します。
-
-##### PTZ（AtomSwingのみ）
-
-| ONVIFの操作 | 動作 |
+このツールキットは、ATOMCam/ATOMCam2/AtomSwing/WyzeCamV3の機能を拡張するツール及びスクリプトをまとめたものです。
+
+[mnakada さんの atomcam_tools](https://github.com/mnakada/atomcam_tools) を fork しています。
+現在の開発者である mnakada さんと オリジナルの作者 bakueikozo さんに深く感謝申し上げます。
+
+利用にあたって、カメラメーカへの問い合わせなどは厳に慎むべきです。
+それ以外は自由に利用できますが、悪用または他人へ迷惑をかけた場合の責任は、コードを利用した者が負うべきものとします。
+
+セキュリティに関しては、オリジナルと同様の注意事項がありますので fork 元の注意事項を必ず参照してください。
+
+## 追加・修正している機能
+- [Fix] hostname取得後のパイプがcloseされずゾンビプロセスとして残る問題を修正.
+- [Fix] timelapse_hook_geocentric.sh でカメラ移動のリトライと待ち時間が機能していない問題を修正.
+- [Fix] SDカード上の atom_root.squashfs がサイズでしか比較されず、純正ファームの rootfs が更新されても作り直されない問題の修正.
+- [Fix] 日付をまたぐ録画スケジュール（例: 17:30〜06:30）で常時録画・検知録画が保存されない問題を修正.
+- [Fix] RTSP で確保されるバッファメモリを圧縮に見合ったサイズに削減.
+- [Fix] Web 画面で設定を保存すると、hack.ini の CONFIG_VER が 1.0.1 に戻る問題の修正.
+- [Feature] 時刻合わせを確実に行うため、ネットワークの起動を待ち、ntpd が自動で再起動する機能の追加.
+- [Feature] 機能を拡張した際の動作確認を容易にするため、実機用テストの機能を追加.
+
+- [Refine] go2rtcのメモリ利用量削減.
+- [Refine] Sambaのメモリ利用量削減.
+- [Refine] cronのログ改善
+- [Feature] Main HD のタイムスタンプの大きさを選べる機能の追加.
+- [Feature] 静止画（JPEG）の画質を高画質に設定できる機能の追加.
+
+（以上は本家にマージされました。ありがとうございます!）
+
+- [Fix] (Swing)再起動やモーターの反転の際に位置がずれる問題の修正.
+- [Fix] Web画面でSDカードへの保存設定を書き込んだ時の問題の修正.
+- [Fix] 直接記録した常時録画を移すときの一時ファイルの問題の修正.
+- [Feature] JPEGストリームをMJPEGのmp4で保存する設定の追加.
+- [Feature] ゲインと露出を読むコマンドの追加.
+- [Feature] 夜の星空撮影向けに、露出が最大となる100ms（10fpsの1フレーム相当）にする設定の追加.
+- [Feature] Web UIにカスタムバージョンを表示.
+- [Feature] 時刻を指定して、撮影条件と方向を変える機能(Preset Schedule)の追加.
+- [Feature] AEの15x15区画の明るさと重みを読み書きするコマンド（video aezone / aeweight / aefreeze）の追加.
+- [Feature] 晴れた夜空の部分だけでAEを測り、空の明るさに合わせてコントラストを調整する機能（skyae）の追加.
+- [Feature] 再起動で消えないログ（負荷・メモリー・通信・syslog・ntpd）をSDカードの sdlog フォルダに残す機能の追加.
+- [Refine] 動画のビットレートの上限を3000kbpsから6000kbpsに引き上げ.
+
+オリジナルにバグが見つかった場合は、随時PRを送っていきます。
+
+## 星空の撮影に向けた機能
+
+このforkは、ATOMCamを星空・流星の撮影に使うための機能を充実させています。
+主としてATOMSwingを対象にして、昼は特定の方向に向けてカラーでタイムラプスを撮影、夜になったら空に向けて露出を最大にしてコントラストを調整し、流星撮影を行うことを目的にしています。
+
+| 機能 | 内容 |
 |---|---|
-| RelativeMove | 現在位置からの相対移動。汎用座標系(度)とFOV座標系(画角に対する割合)に対応します。 |
-| ContinuousMove / Stop | 停止するまで動かし続けます。移動可能範囲の端の30度手前、または6秒で自動的に止まります。 |
-| GetStatus | 現在のpan/tiltと移動中(MOVING/IDLE)を返します。 |
-| SetPreset / GetPresets / GotoPreset / RemovePreset | プリセットを最大32個保存します。名前に空白は使えません。 |
-| SetHomePosition / GotoHomePosition | `home`という名前のプリセットがホームポジションです。 |
+| 露出の上限 | 夜の露出をフレームの長さいっぱい（10fpsで100ms、15fpsで約67ms）まで延ばす（`video expr`） |
+| 15fps・6000kbps | 流星を滑らかに、星の細部を削らずに録画する（下の「夜空向けの動画設定」） |
+| skyae | 雲や街明かりに引きずられずに、晴れた空でAEを測り、cont（コントラスト）を空の明るさに合わせる（下の「夜空のAE（skyae）」） |
+| Preset Schedule | 時刻を指定して、向き・昼夜モード・露出・ゲイン・cont・skyaeなどをまとめて切り替える |
+| MJPEG録画 | JPEGストリームをMJPEGのmp4で保存する（容量、通信と記録の帯域を消費します） |
+| ゲインと露出の読み出し | `video gain` で今のゲインと露出を読む。調整や記録に使う |
+| SDカードのログ | 予定外の再起動の原因を後から調べられるように、ログを `/media/mmc/sdlog` に残す |
 
-- ズームには対応していません。
-- 移動は常に最新の要求が優先され、移動中の動作は新しい要求でキャンセルされます。
-- 速度(Speed 0-1)は実機の速度1-9にマッピングされます。上限はhack.iniの`ONVIF_MAX_SPEED`(1-9、default 5)です。実機は速度1-3が同じ速さのため、ONVIFの速度は4から`ONVIF_MAX_SPEED`の範囲に割り当てます。
-- プリセットはmicroSDカードの`onvif_presets.txt`に保存されます。
-- ContinuousMoveは再起動後の最初の1回だけ、方向を確認するため2秒ほど余分にかかります。
-- FOV座標系の画角は水平96度/垂直54度として計算しています（AtomSwing 1台での実測値で、約±10%の誤差があります）。
+## 機能拡張されたwebインターフェース
+カメラ画像：　タイムスタンプを小さくでき、星空の撮影で感度をMAX （3500ライン, 10fpsのとき）まで上げることができます。
+<img width="1721" height="1108" alt="カメラ画像" src="https://github.com/user-attachments/assets/95fb947f-5909-4df5-8566-908b2b70a2fa" />
 
-###### Frigateの設定例
+カメラ設定：　露出をMaxにできます。
+<img width="1716" height="1108" alt="カメラ設定" src="https://github.com/user-attachments/assets/4dc3da5d-acb1-4e58-bdc7-263c89d445e0" />
 
-```yaml
-cameras:
-  swing:
-    onvif:
-      host: [ATOMCamのIPアドレス]
-      port: 80
-      user: ""
-      password: ""
-      autotracking:
-        enabled: true
-        calibrate_on_startup: true
-        return_preset: home
+スケジュール機能：　時間とコマンドを指定して、動作をスケジューリングできます。タイムラプスや録画、再起動のスケジュールも一括して表示させることができ、設定変更時に干渉があると警告を表示します。
+<img width="1718" height="1108" alt="スケジュール" src="https://github.com/user-attachments/assets/870eb26e-05e2-4f22-9591-821a74103dee" />
+
+システム設定画面を拡張して、タイムスタンプの大きさと jpeg 画像のクオリティを変更できるようにしました。
+<img width="1712" height="1108" alt="システム設定" src="https://github.com/user-attachments/assets/a060be19-6f94-4d0a-b86f-58706dcd1a49" />
+
+### 夜空に適した自動露出調整(AE)機能（skyae）
+
+#### 夜空を撮影するときに何が問題となるか？
+
+- **雲や街明かり**: 標準のAEは画面全体（中央重点）の明るさで露出とゲインを決めます。明るい雲や街明かりが画面に入ると、ゲインが下がり、晴れている部分の星まで暗くなります。
+- **ゲインの往復（ちらつき）**: アナログゲイン（again）は段でしか変わりません（例: 191, 202, 205, 215）。202と205の間はAEが1.07倍と見込んでいるのに、センサーでは約1.2倍変わります。曇りの夜など、欲しいゲインがこの間に入ると、AEが2つの段を1秒ほどの周期で往復し、画面の明るさが20%ほど揺れます。
+- **空の明るさとコントラスト**: 星がいちばんよく見えるcontは、空の明るさで変わります。街明かりで空が明るい宵と、空が暗くなった深夜では最適な値が違いますが、Preset Scheduleでは時刻でしか変えられません。
+
+#### skyaeの仕組み
+
+`/scripts/sky_ae.sh` が数秒ごとに次のことを繰り返します。
+
+1. **空の区画を選ぶ**: AEの15x15区画（1区画は128x72画素）の明るさを読み（`video aezone`）、外周の2列を除いた内側の11x11=121区画のうち、暗い方から20%目の区画の明るさ（p20）を基準に、`p20 × 1.25 + 4` 以下の区画を「空」とします。広角レンズの四隅はノイズが残りやすく、月明りや街明かりも入りやすいので、外周は測りません。
+2. **空だけで測る**: 空の区画の重みを8、ほかを0にしてAEに渡します（`video aeweight`）。暗い夜空ではゲインが上限（`video again` / `video dgain` で決めた値）に張り付き、薄明や月明かりではAEが空を目標の明るさに保ちます。
+3. **往復を止める**: ゲインを短い間隔で読み、againが2つの段の間を往復していたら、againの上限を上の段の1つ下に下げて、細かい段をdgainで埋めさせます。dgainが十分上がったら（AEがもっとゲインを求めたら）上限を戻します。往復した段の組は `/media/mmc/sdlog/sky_ae.pairs` に覚えておき、次からは往復が始まる前に上限を下げます。
+4. **contを空の明るさに合わせる**: p20（contをかける前の空の明るさ）を約1分でならし、表（`SKY_CONT_TABLE`）からcontを決めます。表の点の間は直線で補い、範囲の外は端の値を使います。contは1周期に1ずつ動かし、目標から2以上離れたときに動き始めます。
+
+cont の表は、星がいちばんよく見える値（空の床が黒に沈む少し手前）を実測し、目で見て決めたものです（15fps、露出2350ライン、H.264 6000kbps）。
+
+| p20（空の明るさ） | 8   | 12  | 16  | 20  | 22  | 25  | 28〜 |
+| ----------------- | --- | --- | --- | --- | --- | --- | ---- |
+| cont              | 166 | 174 | 182 | 190 | 195 | 199 | 200  |
+
+暗い空でcontが高すぎると、空の床がH.264の黒（輝度14）に張り付き、暗い星が床と一緒に消えます。明るい空ではcontを上げて、空を黒くしてノイズを抑えます。
+
+#### 使い方
+
+推奨条件：15fps、露出2350ライン(15fpsの66msに対応した値)、H.264（Main）、ビットレート 6000kbps。
+
+10fpsにすると露出時間が1フレーム100msになりますが、スムーズさが失われるのと速い事象（流星など）の識別が難しくなります。
+
+Preset Scheduleのコマンド `skyae on|off` で開始・停止します。夜の設定の最後に `skyae on`、昼の設定に `skyae off` を入れます。
+
+**プリセット機能で、夜の撮影条件をまとめて登録し、時刻を指定して起動させるのが便利です。**
+
+- コマンドの別名を定義
+  - night_mode15
+
+    property nightVision on | video expr auto 0 1 2350 | video fps 15 | video bitrate 0 6000 | video expr auto 0 2350 2350 | video aecomp 110 | video again 217 | video dgain 24 | video cont 186 | video bri 134 | video expr auto 0 2350 2350 | skyae on
+
+  - day_mode
+
+    video fps 30 | video bitrate 0 960 | skyae off | video expr auto 0 1 3500 | video aecomp 128 | video dgain 64 | property nightVision auto | video cont 128 | video bri 128
+
+| プリセットの時刻 | コマンド |
+| ----- | ----- |
+| 17:35 | (メンテナンスの項目で設定) reboot |
+| 17:40 | night_mode15 \| move 214 144 |
+| 18:00 | (録画設定-録画スケジュールで) 録画開始 |
+| 05:39 | (録画設定-録画スケジュールで) 録画終了 |
+| 05:39 | move 306 105 \| day_mode |
+
+例えば内部の設定値としては下記のように保持しています。
+
+```
+PRESET_ALIAS=night_mode15 property nightVision on | video expr auto 0 1 2350 | video fps 15 | video bitrate 0 6000 | video expr auto 0 2350 2350 | video aecomp 110 | video again 217 | video dgain 24 | video cont 186 | video bri 134 | video expr auto 0 2350 2350 | skyae on;day_mode video fps 30 | video bitrate 0 960 | skyae off | video expr auto 0 1 3500 | video aecomp 128 | video dgain 64 | property nightVision auto | video cont 128 | video bri 128;
+PRESET_SCHEDULE=05:39 move 306 105 | day_mode;17:40 move 214 144 | night_mode15;
 ```
 
-`return_preset`に指定する`home`プリセットは、ホームにしたい位置でONVIFクライアントから`home`という名前のプリセットを保存して作成してください。
+- `video again` / `video dgain` はゲインの**上限**です。skyaeはこの上限の中でAEを動かします。
+- `video cont` はskyaeが開始したときの初期値です。skyaeはそこから表の値へ1ずつ動かし、停止すると開始前の値に戻します。
+- 手で（または別のプリセットで）`video cont` を変えると、cont の調整はその時点で止まり、次の開始まで手で入れた値のままになります。ゲインの往復を防ぐagainの上限も同じで、ほかから変えられるとそれに従います。
 
-#### HomeKit
+sshから直接操作することもできます。
 
-HomeKitのOn/Offを設定します。
+```sh
+/scripts/sky_ae.sh start    # 開始（動いているときは何もしない）
+/scripts/sky_ae.sh stop     # 停止。AEの重み、againの上限、contを開始前に戻す
+/scripts/sky_ae.sh status   # 今の状態
+```
 
-Onにしたあと設定ボタンを押すとしばらくしてQR-Codeが表示されます。
+#### 設定
 
-iOSのホームアプリで右上の＋を開いてアクセサリを追加の画面でQR-Codeを読み取ってください。
+設定は開始のときに `/etc/sky_ae.conf`（ファームウェアの既定値）、続いて `/media/mmc/sky_ae.conf`（SDカード）の順に読みます。SDカードのファイルに書いた変数だけが既定値を上書きし、ファームウェアを更新しても残ります。変えたら `stop` と `start` で読み直させます。
 
-登録完了するとQR-Codeが消えて下記の画面に切り替わります。
+```sh
+cp /etc/sky_ae.conf /media/mmc/sky_ae.conf   # 既定値を写して編集する
+vi /media/mmc/sky_ae.conf
+/scripts/sky_ae.sh stop; /scripts/sky_ae.sh start
+```
 
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/homekit.jpg" /></kbd>
+| 変数                                   | 既定値        | 意味                                                   |
+| -------------------------------------- | ------------- | ------------------------------------------------------ |
+| `SKY_CONT`                             | on            | offでcontを変えない                                    |
+| `SKY_CONT_TABLE`                       | 上の表        | `"p20:cont ..."`。空にするとcontを変えない             |
+| `SKY_CONT_MIN` / `SKY_CONT_MAX`        | 166 / 200     | contの範囲                                             |
+| `SKY_INTERVAL`                         | 5             | 周期の間の待ち（秒）                                   |
+| `SKY_PCT` / `SKY_RATIO` / `SKY_MARGIN` | 20 / 1.25 / 4 | 空の区画: p`SKY_PCT` × `SKY_RATIO` + `SKY_MARGIN` 以下 |
+| `SKY_BORDER`                           | 2             | 測らない外周の列数                                     |
+| `SKY_HUNT_SAMPLES` / `SKY_HUNT_FLIPS`  | 10 / 3        | 1周期にゲインを読む回数と、往復とみなす回数            |
+| `SKY_HUNT_RELEASE`                     | 16            | againの上限を戻すdgain                                 |
 
-##### 強制接続解除
+#### ログ
 
-iOS側で登録を解除しても、解除のタイミングによっては設定が残ることがあります。
+`/media/mmc/sdlog/sky_ae.log` に1分ごとと、開始・停止・上限の変更のときに書きます。
 
-iOSで解除してもQR-Codeが表示されない場合は強制接続解除を実行してください。
+```
+2026/12/03 22:52:46 sky_p20,threshold,zones,max=11,17,121,12 gain=45363,215,23,66299,12 again_cap=217 cont=174/174 aecomp=110
+```
 
-HomeKitのアクセサリーは同時に複数のiOS/HomeHUBには接続できません。
+p20、空とみなす閾値、空の区画の数（内側の121区画のうち）、内側でいちばん明るい区画、ゲイン（合計×256、again、dgain、露出µs、AEの輝度）、againの上限、cont（今の値/目標）です。
 
-（iOS/HomeHUBに複数のアクセサリーは登録できます）
+調整のために、`/media/mmc/sdlog/sky_ae.zonelog` というファイルを置くと、周期ごとに全区画の明るさを `/media/mmc/sdlog/sky_ae_zones_<日付>.log` に書きます（1時間に約0.5MB）。
 
-#### RTMP
+### 夜空向けの動画設定（15fps・6000kbps）
 
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/rtmp.jpg" /></kbd>
+`video bitrate` の上限を3000kbpsから6000kbpsに上げ、Web画面のMainのビットレートも6000まで選べるようにしました。15fpsの夜空では、3000kbpsでもフレームごとの星の細部が削られていました。エンコーダーは約6075kbpsで頭打ちになるので、上限を6000としています（1080pでは指定値の3/4を目標、指定値を最大として符号化します）。
 
-RTMPのOn/Offを設定します。
+```
+video fps 15 | video bitrate 0 6000
+```
 
-URLに配信先のURLを設定してください。
+15fpsでは1フレームが約67msなので、露出の上限は2350ライン（`video expr auto 0 2350 2350`）にしています。
 
-YouTube liveへの配信の場合は`rtmp://a.rtmp.youtube.com/live2/<livekey>`の形式になります。
 
-配信するアカウントのYouTube Studioのライブ配信設定を確認してください。
+## 動作確認バージョン
 
-##### 周期リスタート
+ このforkは以下のATOMCamのVersionで動作確認しています。更新した場合機能が使えなくなることもあるのでご注意ください。
 
-RTMPの配信が１日程度で停止することがあります。
+ ATOMSwing 4.37.1.182
 
-対策として周期的なRTMPのリスタート機能を追加しています。
+## ファームウェアの更新について
 
-#### WebRTC
+以下は自分でビルド、またはこのリポジトリから取得したatomcam_tools.zipに、SD-Cardを抜かずに入れ替える手順です。防水性能を保持するため、SDカードはなるべく抜き差ししないことが大事です。
 
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/webrtc.jpg" /></kbd>
+このリポジトリのatomcam_tools.zip は、オリジナルの mnakada版のソースコードの上に機能を追加しています。従って事前にmnakada版を置く必要はなく、また上書きしても問題ありません。
 
-WebRTCのOn/Offを設定します。
+**Web画面のatomcam_toolsのupdate機能は本家GitHubのLatestイメージをダウンロードして入れ替えます。自分でビルドしたイメージを使っている場合は、その変更が失われるので使わないでください。**
 
-URLをコピーしてブラウザで開くか、Linkボタンで開くことができます。
+### 1. ビルド(このリポジトリにあるatomcam_tools.zipを使う場合は不要です)
 
-<br>
+```sh
+make build-local   # ビルド用のコンテナが起動済みのとき（未起動ならmake）
+```
 
-### イベント通知
+`atomcam_tools.zip`が生成されます。origin/mainに含まれないコミットからビルドすると、Versionは`2.6.2.custom_<コミット>`のようになります。
 
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/event.jpg" /></kbd>
+### 2. 現在のファームウェアのバックアップ
 
-#### WebHook
+戻せるように、SD-Card上の現在のファイルをPCに保存しておきます。
 
-動体検知や録画ファイルの書き込み等のイベントのタイミングで指定のURLに通知します。
+```sh
+mkdir -p backup/<現在のVersion>
+for f in factory_t31_ZMC6tiIDQN rootfs_hack.squashfs; do
+  ssh root@atomcam.local "cat /media/mmc/$f" > backup/<現在のVersion>/$f
+done
+```
 
-##### - 通知URL
+現在のVersionはWeb画面か`cat /etc/atomhack.ver`で確認できます。
 
-WebHookを受け取るURLを指定します。今のところ実験的な実装なのでLAN内のnon-secureなpostを想定しています。
+### 3. 更新ファイルを置く
 
-{ type: 'event名', data: あれば何か }の形式でpostします。
+`atomcam_tools.zip`をSD-Cardの`update`フォルダ（カメラからは`/media/mmc/update/`）に置きます。
 
-##### - 未認証接続許可
+```sh
+ssh root@atomcam.local 'cat > /media/mmc/update/atomcam_tools.zip && sync' < atomcam_tools.zip
+```
 
-URLが自己証明書等の認証されていない証明書を提示しても接続を許可します。
+### 4. 再起動
 
-##### - 動体検知
+Web画面のメンテナンスの再起動か、次のコマンドで再起動します。録画を止めてsyncしてから再起動されます。
 
-動体検知が働いた時に通知URLに type: alarmEvent をpostします。
+```sh
+curl -s -X POST -H 'Content-Type: application/json' -d '{"exec":"reboot"}' http://atomcam.local/cgi-bin/cmd.cgi
+```
 
-##### - 動体認識情報
+起動時にinitramfsが更新ファイルを処理します。
 
-動体検知の認識情報取得時に通知URLに type: recognitionNotify, data: recognition data をpostします。
+- zipからは`factory_t31_ZMC6tiIDQN`と`rootfs_hack.squashfs`だけが展開されます。`authorized_keys`と`hostname`は変更されません。
+- それぞれファイルサイズがヘッダーの値と一致したときだけ入れ替えます。一致しないファイルは`update`フォルダに残ります。
+- rootfsを入れ替えるとswapファイルが作り直されます。kernel（factory_t31_ZMC6tiIDQN）を入れ替えたときはもう一度再起動します。
 
-##### - 動体検知録画終了
+ATOMSwingでは、再起動を指示してから1分半程度でsshにつながりました。
 
-動体検知での録画が終了した時に通知URLに type: uploadVideoFinish をpostします。
+### 5. 確認
 
-##### - 動体検知録画転送
+```sh
+ssh root@atomcam.local cat /etc/atomhack.ver   # 新しいVersionになっていること
+make test-device                               # tests/device/smoke.sh
+```
 
-動体検知での録画が終了した時に通知URLに mime:video/mp4で録画ファイル をpostします。
+`make test-device`で`ARGS=-d`を付けると、停止を伴うテストも実行します。
 
-##### - 動体検知静止画保存
+### 戻す場合
 
-動体検知での静止画保存完了時に通知URLに type: uploadPictureFinishをpostします。
-
-##### - 動体検知静止画転送
-
-動体検知での静止画保存完了時に通知URLに mime:image/jpegで静止画ファイルをpostします。
-
-##### - 定常録画保存
-
-１分間の定常録画が終了するたびに通知URLに type: recordEventをpostします。
-
-##### - タイムラプス開始
-
-タイムラプス開始時に通知URLに type: timelapseStart, data: timelapse pathをpostします。
-
-##### - タイムラプス記録
-
-タイムラプス記録のたびに通知URLに type: timelapseEvent, data: timelapse pathをpostします。
-
-##### - タイムラプス録画完了
-
-タイムラプス録画完了時に通知URLに type: timelapseFinish, data: timelapse pathをpostします。
-
-<br>
-
-### クルーズ設定（AtomSwingのみ）
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/cruise.jpg" /></kbd>
-
-#### Swing座標初期化
-
-Swingのpan/tilt座標系を初期化します。
-
-両側の端点に当てることでモーターの動作範囲をリセットさせるための動作をします。
-
-#### クルーズ動作
-
-クルーズ動作のOn/Offの設定とシーケンス登録
-
-以下の項目を登録順に動作し、最後までいくと最初に戻って繰り返します。
-
-シーケンスの１項目を選択中は薄緑の色がつきます。色がついてる項目を編集できます。
-
-右端のー、＋マークで項目の削除、追加ができます。
-
-編集するときは、一旦クルーズをOffにして設定してからにしないとカメラの方向が動いてやりにくいです。
-
-##### - pan, tilt,速度
-
-カメラを向ける方向と移動時の速度を指定します。
-
-pan,tiltは数値を直接入力するか、Jpeg表示の左、下にあるスライダーで方向を制御しても入力できます。
-
-速度は１が低速、９が高速です。
-
-##### - 動作後待機時間
-
-カメラの移動が終わってから、次の移動までの待機時間を秒数で指定します。
-
-##### - 検知
-
-待機時間中に動体検知すると、待機時間を延長します。
-
-動体検知が終わってからの待機時間は下の項目の検知後待機時間になります。
-
-##### - 追尾
-
-待機時間中に動体検知すると、動体を追尾し、待機時間を延長します。
-
-検知後待機時間は上記の検知と同様です。
-
-##### - 検知後待機時間
-
-検知後の待機時間中も動体検知は働いて、待機時間の間検知しないと次のシーケンスに進みます。
-
-##### - 追尾速度
-
-追尾時の移動速度です。
-
-速度は１が低速、９が高速です。
-
-<br>
-
-### システム設定
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/system.jpg" /></kbd>
-
-#### デバイス設定
-
-##### - デバイス名
-
-カメラのデバイス名を設定します。
-ここで設定した名前はCIFS(Samba) / mDNS(avahi) / NASのフォルダー名に使用されます。
-
-##### - ログイン認証
-
-アカウントとパスワードを設定することでWebUIの簡易ログイン認証を行います。
-
-md5によるdigest認証なので安全ではありません。LAN内での簡易認証として使用してください。
-
-##### - アカウント
-
-１文字以上の英数記号を使用できます。但し':'と'\\'は使用できません。
-
-特にエラーチェックはしてないので入れるとおかしくなるかもしれません。
-
-##### - パスワード
-
-１文字以上の英数記号を使用できます。但し':'と'\\'は使用できません。
-
-特にエラーチェックはしてないので入れるとおかしくなるかもしれません。
-
-####  動体検知
-
-##### - 動体検知周期の短縮
-
-動体検知アラームの不感知期間を５分から30秒に短縮します。
-
-設定変更時には反映するために再起動されます。
-
-##### - 動体検知録画upload停止
-
-動体検知時にAtomTechのawsサーバーに12秒間の録画データがuploadされますが、このuploadを停止します。これを停止するとAtomCamのアプリから録画データを見る事ができなくなります。
-
-設定変更時には反映するために再起動されます。
-
-##### - 動体検知の間引き
-
-動体検知に使うフレームを標準(全フレーム)、1/2、1/3、1/4に間引きます。動体検知はCPUの約1/4を使っているので、1/2にするとその負荷が約半分になります。間引くほど検知が少し遅れます。設定ボタンを押すと反映されます。
-
-#### ビデオ設定
-
-##### - フレームレート
-
-１秒あたりのフレーム数(1-28fps)を設定します。
-
-##### - Mainの帯域
-
-Main HDのビットレート(300-2000bps)を設定します。
-
-##### - MainHEVCの帯域 (ATOMCamのみ)
-
-Main H.265/HEVC HDのビットレート(300-2000bps)を設定します。
-
-##### - Subの帯域
-
-Sub360p/320pのビットレート(100-500bps)を設定します。
-
-##### - タイムスタンプの大きさ
-
-Main HD（録画とWeb画面のプレビュー）の日時表示の大きさを原寸、3/4、2/3、1/2から選びます。Sub 360pは変わりません。設定ボタンを押すと反映されます。
-
-##### - JPEG画質
-
-静止画(JPEG)の画質を標準(32)、50、70、80、90から選びます。値が大きいほど高画質でファイルが大きくなります。Web画面の静止画、webhook、録画のサムネイルなどに使われます。設定ボタンを押すと反映されます。
-
-#### ロゴ
-
-##### - PNGイメージ
-
-枠内にPNGイメージをdropすることで画面左下のロゴを変更することができます。
-
-PNGファイルはRGBA 各色8bitのフォーマットで500px X 200px以内で作成してください。
-
-設定ボタンを押すと反映されます。
-
-<br>
-
-### メンテナンス
-
-<kbd><img src="https://github.com/mnakada/atomcam_tools/blob/images/maintenance.jpg" /></kbd>
-
-#### モニタリング
-
-##### - Network確認
-
-LANとの接続を確認し、再接続を試みます。
-
-##### - 異常時再起動
-
-LANとの接続ができない状態が継続した場合、システムの再起動をします。
-
-##### - ping
-
-定期的な疎通確認を行います。
-
-##### - 通知URL
-
-疎通確認をするURLを指定します。
-
-ここで指定したURLにhttp getを１分毎に行います。
-
-#### Update
-
-##### - Update
-
-GitHubのLatest VersionにUpdate します。GitHubからLatest Versionをダウンロードして展開して書き込み再起動します。180秒くらいかかります。
-
- 現在のtoolのバージョン（タイトル部に表示されています）がLatest Versionより古い場合のみUpdateすることができます。
-
-台数が多い場合や回線が細い場合、PCで[GitHubのLatest Version](https://github.com/mnakada/atomcam_tools/releases/latest)のatomcam_tools.zipをダウンロードし、展開せずにそのままSamba経由でSD-Cardのupdateフォルダに入れて、リブートすることでもUpdateできます。この場合はVerのチェックは行われません。
-
-##### - カスタム更新ZIPファイル
-
-Updateの更新ZIPファイルを指定のURLから取得します。
-
-独自のpackage buildをする場合の用途になります。
-
-#### 再起動
-
-##### - 定期リスタート
-
-カメラのシステムを指定したスケジュールで再起動します。
-
-ネットワークの不調など、何らかの理由でATOMCamが連続稼働することができない場合の対応ですが、必ずしもこれによって問題が解決するとは限りません。  
-
-##### - リブート
-
-AtomCamを再起動します。
-
-Lockスイッチを解除してRebootボタンを押してください。
-
-再起動に60~80秒くらいかかります。
-
-<br>
-
-### Special Thanks
-
-[Contributors](https://github.com/mnakada/atomcam_tools/graphs/contributors?all=1)
-
-[bakueikozo](https://github.com/bakueikozo), [thematrixdev](https://github.com/thematrixdev), [bi119aTe5hXk](https://github.com/bi119aTe5hXk), [virmaior](https://github.com/virmaior), [flll](https://github.com/flll), [scrips](https://github.com/scrips), [heronshoes](https://github.com/heronshoes), [specializedken](https://github.com/specializedken)
-
-<br>気がついて調べるまで知らなかったのですが、GitHubの仕様でforkしたrepoはCotributorsの表示がされないようです。このrepoは[bakueikozo/atomcam_tools_obsolute](https://github.com/bakueikozo/atomcam_tools_obsolute)からのforkなのでContributorsの表示がされていませんでした。
-
-forkを外して独立させると表示されるようですが、今度はこのrepoからのforkが親repoに紐づけ直されるようで影響が読めないのでこのままにしておきます。
-
-これまでPR送ってくださった皆様、ここに記すことでお許しください。
-
-<br>
+バックアップした`factory_t31_ZMC6tiIDQN`と`rootfs_hack.squashfs`を`/media/mmc/update/`に置いて再起動します。zipにまとめなくても、ファイルごとに同じ手順で入れ替わります。
 
 ### Copyright
 
-LICENSEファイルを参照してください
+ライセンスは、私が独自に拡張したものを含めて全て原著者の取り扱いに準じます。
 
+詳しくはLICENSEファイルを参照してください.
