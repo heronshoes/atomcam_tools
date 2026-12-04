@@ -111,8 +111,15 @@ if [ "$(ini_get MINIMIZE_ALARM_CYCLE)" = on ]; then
   fi
 fi
 [ "$(ini_get AWS_VIDEO_DISABLE)" = on ] && cb_expect "AWS_VIDEO_DISABLE" "curl upload" disable
+
+# timed_skip NAME COMMAND : a command in hack.ini run at some time (e.g. "video fps 15" for the night)
+# replaces the setting applied at startup, so it is not compared then
+timed_skip() {
+  echo "$INI" | grep -qE "$2 [0-9a-z]" || return 1
+  skip "setting: $1 ($2 = $(cb "$2"))" "hack.ini sets $2 at some time"
+}
 v=$(ini_get FRAMERATE)
-if [ -n "$v" ] && [ "$v" -gt 0 ]; then
+if [ -n "$v" ] && [ "$v" -gt 0 ] && ! timed_skip FRAMERATE "video fps"; then
   res=$(cb "video fps")
   if [ "${res%% *}" = "$v" ]; then
     pass "setting: FRAMERATE (video fps = $v)"
@@ -121,7 +128,7 @@ if [ -n "$v" ] && [ "$v" -gt 0 ]; then
   fi
 fi
 v=$(ini_get BITRATE_MAIN_AVC)
-[ -n "$v" ] && [ "$v" -gt 0 ] && cb_expect "BITRATE_MAIN_AVC" "video bitrate 0" "$v"
+[ -n "$v" ] && [ "$v" -gt 0 ] && ! timed_skip BITRATE_MAIN_AVC "video bitrate 0" && cb_expect "BITRATE_MAIN_AVC" "video bitrate 0" "$v"
 
 # video_isp.conf (saved by the video settings of the web UI).
 # The values set by the commands in hack.ini at some time (e.g. "video cont 195") are not compared.
