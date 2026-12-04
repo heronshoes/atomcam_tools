@@ -452,13 +452,13 @@ videoSpec:
     tooltip: １秒あたりのフレーム数(1-28FPS)を設定します
   bitrateMain:
     title: Mainの帯域
-    tooltip: Main HDのビットレート(300-2000bps)を設定します
+    tooltip: Main HDのビットレート(300-6000kbps)を設定します
   bitrateMainHEVC:
     title: MainHEVCの帯域
-    tooltip: Main H.265/HEVC HDのビットレート(300-2000bps)を設定します
+    tooltip: Main H.265/HEVC HDのビットレート(300-2000kbps)を設定します
   bitrateSub:
     title: Subの帯域
-    tooltip: Sub360p/320pのビットレート(100-500bps)を設定します
+    tooltip: Sub360p/320pのビットレート(100-500kbps)を設定します
   timestampSize:
     title: タイムスタンプの大きさ
     tooltip: Main HD（録画・この画面のプレビュー）のタイムスタンプの大きさを設定します。Sub 360p は変わりません
