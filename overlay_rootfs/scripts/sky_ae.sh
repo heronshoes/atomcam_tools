@@ -25,9 +25,12 @@
 # dgain is the AE asking for more than B really gives, e.g. right after a release: no cap then.)
 #
 # cont: the best cont keeps the floor of the clear sky just above black. It follows the sky luma
-# (p20 of the zones, before cont / bri), so cont is set from SKY_CONT_TABLE "p20:cont ..." (linear
-# between the points, the end values outside), held within SKY_CONT_MIN..SKY_CONT_MAX. p20 is smoothed
-# over about a minute; cont moves by 1 per cycle once it is 2 or more away, until it reaches the value.
+# (before cont / bri), so cont is set from SKY_CONT_TABLE "luma:cont ..." (linear between the points,
+# the end values outside), held within SKY_CONT_MIN..SKY_CONT_MAX. The luma is that of the darkest
+# SKY_CONT_PCT % of the zones inside the border (p3): the clear sky, also in the gaps
+# between clouds lit by the town (p20 would be the clouds there and push the gaps to black).
+# The luma is smoothed over about a minute; cont moves by 1 per cycle once it is 2 or more away,
+# until it reaches the value.
 # The table and its limits are in /etc/sky_ae.conf (how they were found is noted there); without a
 # table the cont is left alone. If someone else (a preset, a test) changes cont, the control stops
 # until the next start; stop puts back the cont from before the start if it is still ours.
@@ -38,7 +41,7 @@
 #
 # The status is logged to /media/mmc/sdlog/sky_ae.log every minute (and at start / stop / cap changes):
 #   sky_pNN = luma of the percentile zone, threshold, number of sky zones (of those inside the border),
-#   brightest zone inside the border,
+#   brightest zone inside the border, luma for the cont,
 #   gain = total(x256), again, dgain, exposure us, AE luma, cont = now / target
 # While ZONEFLAG exists, every cycle also appends to ZONELOG_YYYYMMDD.log (for tuning, ~0.5 MB/h):
 #   HH:MM:SS total again dgain exposure_us luma cont bri zone(0,0) zone(1,0) .. zone(14,14)
@@ -74,6 +77,7 @@ PAIRFILE=/media/mmc/sdlog/sky_ae.pairs
 SKY_CONT=${SKY_CONT:-on}
 SKY_CONT_MIN=${SKY_CONT_MIN:-0}
 SKY_CONT_MAX=${SKY_CONT_MAX:-255}
+SKY_CONT_PCT=${SKY_CONT_PCT:-3}
 # "<cont before start> <our cont>" while the cont control runs
 CONTFILE=/tmp/sky_ae.cont
 
@@ -104,13 +108,13 @@ release_cont() {
   log "cont $ours -> $orig: $*"
 }
 
-# cont from the smoothed p20 ($1); sets CONT_NOW / CONT_TARGET for the status line
+# cont from the sky luma ($1), smoothed here; sets CONT_NOW / CONT_TARGET for the status line
 cont_control() {
   CONT_NOW=$(number video cont); CONT_TARGET=
   [ "$SKY_CONT" = "on" -a -n "$SKY_CONT_TABLE" -a -n "$CONT_NOW" -a -n "$1" ] || return
   if [ -z "$CONT_SET" ] ; then
     CONT_SET=$CONT_NOW
-    P20X64=$(($1 * 64))
+    LX64=$(($1 * 64))
     echo "$CONT_NOW $CONT_SET" > $CONTFILE
     log "cont control: from $CONT_NOW, table $SKY_CONT_TABLE, $SKY_CONT_MIN..$SKY_CONT_MAX"
   fi
@@ -121,8 +125,8 @@ cont_control() {
     return
   fi
   # about 1 minute: 1/8 per cycle
-  P20X64=$((P20X64 + ($1 * 64 - P20X64) / 8))
-  CONT_TARGET=$(awk -v p=$P20X64 -v t="$SKY_CONT_TABLE" -v lo=$SKY_CONT_MIN -v hi=$SKY_CONT_MAX 'BEGIN {
+  LX64=$((LX64 + ($1 * 64 - LX64) / 8))
+  CONT_TARGET=$(awk -v p=$LX64 -v t="$SKY_CONT_TABLE" -v lo=$SKY_CONT_MIN -v hi=$SKY_CONT_MAX 'BEGIN {
     p /= 64; n = split(t, a, " ");
     for(i = 1; i <= n; i++) { split(a[i], b, ":"); x[i] = b[1]; y[i] = b[2]; }
     if(p <= x[1]) v = y[1];
@@ -218,7 +222,7 @@ loop() {
     hunt
     if [ "$(/scripts/cmd video aezone)" = "ok" ] ; then
       # the weights file and a status line: threshold, number of sky zones
-      awk -v pct=$SKY_PCT -v ratio=$SKY_RATIO -v margin=$SKY_MARGIN -v border=$SKY_BORDER -v w=$ITMP/sky_ae.w '
+      awk -v pct=$SKY_PCT -v cpct=$SKY_CONT_PCT -v ratio=$SKY_RATIO -v margin=$SKY_MARGIN -v border=$SKY_BORDER -v w=$ITMP/sky_ae.w '
       {
         for(i = 1; i <= NF; i++) {
           x = n % 15; y = int(n / 15); n++; z[n] = $i;
@@ -242,16 +246,17 @@ loop() {
           if(i % 15 == 0) { print line > w; line = ""; }
         }
         close(w);
-        printf("%d %d %d %d\n", s[k], thr, sky, s[m]);
+        c = int(m * cpct / 100); if(c < 1) c = 1;
+        printf("%d %d %d %d %d\n", s[k], thr, sky, s[m], s[c]);
       }' $ITMP/aezone > $STATUS.tmp && {
         cur=$(cat $ITMP/sky_ae.w)
         if [ "$cur" != "$last" ] ; then
           /scripts/cmd video aeweight set /tmp/sky_ae.w > /dev/null && last="$cur"
         fi
         [ -z "$GAIN" ] && GAIN=$(/scripts/cmd video gain | head -1)
-        read p20 x < $STATUS.tmp
-        cont_control $p20
-        line="sky_p${SKY_PCT},threshold,zones,max=$(tr ' ' ',' < $STATUS.tmp) gain=$(echo $GAIN | tr ' ' ',') again_cap=$(number video again) cont=$CONT_NOW/$CONT_TARGET"
+        read x x x x luma < $STATUS.tmp
+        cont_control $luma
+        line="sky_p${SKY_PCT},threshold,zones,max,p${SKY_CONT_PCT}=$(tr ' ' ',' < $STATUS.tmp) gain=$(echo $GAIN | tr ' ' ',') again_cap=$(number video again) cont=$CONT_NOW/$CONT_TARGET"
         echo "$(date +"%H:%M:%S") $line" > $STATUS
         now=$(cut -d. -f1 /proc/uptime)
         if [ $((now - logged)) -ge $LOG_EVERY ] ; then
