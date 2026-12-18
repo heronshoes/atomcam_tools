@@ -38,6 +38,7 @@ extern char *SkipRecordJpeg(int fd, char *tokenPtr);
 extern char *Timestamp(int fd, char *tokenPtr);
 extern char *MotionSkip(int fd, char *tokenPtr);
 extern char *PersonDet(int fd, char *tokenPtr);
+extern char *Meteor(int fd, char *tokenPtr);
 //extern char *MemoryAccess(int fd, char *tokenPtr);
 
 char *CommandResBuf[256];
@@ -74,6 +75,7 @@ struct CommandTableSt CommandTable[] = {
   { "timestamp",  &Timestamp },
   { "motionSkip", &MotionSkip },
   { "personDet",  &PersonDet },
+  { "meteor",     &Meteor },
 //  { "mem",        &MemoryAccess },
 };
 
