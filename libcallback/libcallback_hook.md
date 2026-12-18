@@ -237,6 +237,8 @@ skipRecJpeg [on|off]
 
 skipRecJpegがonの場合、指定chの静止画をjpegとして記録する時にpathを比較して/media/mmc/record/以下の場合は無視する。
 
+meteorで録画中のchの場合は、録画中の最新フレームをpathに書き込む。
+
 
 
 
@@ -253,6 +255,8 @@ jpeg [<ch:default 0>] [-n]
 -nを指定しない場合、httpのres headerをつけて返す。
 
 -nを指定した場合、生のjpegデータを返す。
+
+meteorで録画中のchの場合は、録画中の最新フレームを返す。
 
 
 
@@ -319,6 +323,32 @@ AtomCamSwingでpan/tiltを止めるまで動かし続ける(SDKの`local_sdk_mot
 `contstop`は`contmove`の動作だけを止める。アプリ自身の動作や`move`/`relmove`の動作中は何もせずに`ok`を返す(割り込むとSDKが元の動作のcallbackを呼ばずに捨て、アプリの動体検知が一時停止のままになるため)。
 
 `ptzstatus`は`pan,tilt,0,moving`を1行で返す(整数に丸め、flipは`move`と同様に補正)。movingは`move`/`relmove`/`contmove`のどれかが動作中なら1。ONVIFのGetStatus用。
+
+
+
+### meteor.c
+
+##### commandIF
+
+```
+meteor start [<ch:default 0>]
+meteor stop
+meteor
+```
+
+流星撮影用に、指定chのJPEGエンコーダーの全フレームをMJPEGのmp4として/media/mmc/meteor/YYYYMMDD/HH/MM.mp4に1分毎に記録する。
+
+同じ分のファイルが既にある場合はMM_SS.mp4になる。
+
+各フレームにエンコーダーのタイムスタンプを付けて記録する(可変フレームレート)ので、フレームレートはvideo fpsに従う。画質はhack.iniのJPEG_QUALITYに従う。
+
+SDカードの空きがhack.iniのMETEOR_MIN_FREE_MB(default 2048)を下回ると/media/mmc/meteor/以下の古いファイルから削除する。削除できるファイルが無くなると記録を中断してerrorを表示する。
+
+stopは記録を停止する。
+
+引数無しは記録状態(ファイル、取得・書き込み・取りこぼしたフレーム数、削除したファイル数)を返す。
+
+録画中のchのjpeg、local_sdk_video_get_jpegは録画中の最新フレームを返す。
 
 
 
