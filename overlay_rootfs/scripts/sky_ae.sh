@@ -33,7 +33,8 @@
 # until it reaches the value.
 # The table and its limits are in /etc/sky_ae.conf (how they were found is noted there); without a
 # table the cont is left alone. If someone else (a preset, a test) changes cont, the control stops
-# until the next start; stop puts back the cont from before the start if it is still ours.
+# until the next start (a start while the loop is running resumes it, taking the cont then as the
+# cont from before); stop puts back the cont from before the start if it is still ours.
 # SKY_CONT=off turns it off.
 #
 # Settings (shell) are read at start from /etc/sky_ae.conf, then /media/mmc/sky_ae.conf, which
@@ -80,6 +81,8 @@ SKY_CONT_MAX=${SKY_CONT_MAX:-255}
 SKY_CONT_PCT=${SKY_CONT_PCT:-3}
 # "<cont before start> <our cont>" while the cont control runs
 CONTFILE=/tmp/sky_ae.cont
+# exists while the cont control is stopped because others changed cont; start removes it to resume
+CONTSTOP=/tmp/sky_ae.contstop
 
 log() {
   mkdir -p ${LOG%/*}
@@ -111,6 +114,11 @@ release_cont() {
 # cont from the sky luma ($1), smoothed here; sets CONT_NOW / CONT_TARGET for the status line
 cont_control() {
   CONT_NOW=$(number video cont); CONT_TARGET=
+  if [ -n "$CONT_STOPPED" -a ! -f $CONTSTOP ] ; then
+    # start was called again: resume, with the cont now as the one from before
+    CONT_STOPPED=; SKY_CONT=on; CONT_SET=
+    log "cont control resumes by start"
+  fi
   [ "$SKY_CONT" = "on" -a -n "$SKY_CONT_TABLE" -a -n "$CONT_NOW" -a -n "$1" ] || return
   if [ -z "$CONT_SET" ] ; then
     CONT_SET=$CONT_NOW
@@ -121,6 +129,8 @@ cont_control() {
   if [ "$CONT_NOW" != "$CONT_SET" ] ; then
     log "cont $CONT_SET -> $CONT_NOW set by others: cont control stops"
     rm -f $CONTFILE
+    touch $CONTSTOP
+    CONT_STOPPED=1
     SKY_CONT=off
     return
   fi
@@ -275,7 +285,9 @@ loop() {
 
 case "$1" in
   start)
-    [ -f $PIDFILE ] && kill -0 $(cat $PIDFILE) 2> /dev/null && exit 0
+    # already running: only resume the cont control if it was stopped by others
+    [ -f $PIDFILE ] && kill -0 $(cat $PIDFILE) 2> /dev/null && { rm -f $CONTSTOP; exit 0; }
+    rm -f $CONTSTOP
     # keep the weights to restore at stop
     [ -f $DEFAULT ] || { /scripts/cmd video aeweight > /dev/null && cp $ITMP/aeweight $DEFAULT; }
     log "start, settings:" $(ls $CONFS 2> /dev/null)
@@ -284,7 +296,7 @@ case "$1" in
   ;;
   stop)
     [ -f $PIDFILE ] && kill $(cat $PIDFILE) 2> /dev/null
-    rm -f $PIDFILE
+    rm -f $PIDFILE $CONTSTOP
     release_cap "stop"
     release_cont "stop"
     log "stop"
