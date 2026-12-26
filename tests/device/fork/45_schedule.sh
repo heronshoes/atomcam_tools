@@ -30,15 +30,11 @@ else
   fail "schedule: schedule.sh check" "$(echo "$c" | sed '$d' | head -5 | tr '\n' ';')"
 fi
 
-# schedule.cgi gets the settings as the page sends them (JSON); a value with "," cannot be sent
+# schedule.cgi gets the settings as the page sends them (JSON)
 ini=$(part 4 | grep '=')
-if echo "$ini" | grep -q ','; then
-  skip "web: schedule.cgi" "a value in hack.ini has ','"
+web=$(http /cgi-bin/schedule.cgi -X POST -H 'Content-Type: application/json' -d "$(echo "$ini" | ini_json)")
+if [ "$web" = "$(part 3)" ]; then
+  pass "web: schedule.cgi (same timeline as schedule.sh list, $(echo "$web" | grep -c .) lines)"
 else
-  web=$(http /cgi-bin/schedule.cgi -X POST -H 'Content-Type: application/json' -d "$(echo "$ini" | ini_json)")
-  if [ "$web" = "$(part 3)" ]; then
-    pass "web: schedule.cgi (same timeline as schedule.sh list, $(echo "$web" | grep -c .) lines)"
-  else
-    fail "web: schedule.cgi" "differs from schedule.sh list: $(diff <(echo "$web") <(part 3) | grep '^[<>]' | head -3 | tr '\n' ';')"
-  fi
+  fail "web: schedule.cgi" "differs from schedule.sh list: $(diff <(echo "$web") <(part 3) | grep '^[<>]' | head -3 | tr '\n' ';')"
 fi
