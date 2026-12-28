@@ -4,6 +4,10 @@
 # (the syslog is on the RAM disk and is lost):
 #   /media/mmc/sdlog/status.log    every 256 seconds, one line of counters
 #   /media/mmc/sdlog/messages.log  the lines added to the syslog /tmp/log/messages (every 10 seconds)
+#   /media/mmc/sdlog/rtspserver.log, wpa_supplicant.log
+#                                  the lines added to these logs in /tmp/log (every 10 seconds). They have no
+#                                  time of their own: the time in front is that of the copy, up to about 10
+#                                  seconds after the line was written
 #   /media/mmc/sdlog/ntpd.log      the clock adjustments of ntpd (written by ntpd_event.sh)
 # Each write is flushed to the card (fsync), so the lines up to a few seconds before a crash or a
 # watchdog reset stay. logrotate keeps them small (/etc/logrotate.d/sdlog.conf).
@@ -22,9 +26,9 @@
 
 DIR=/media/mmc/sdlog
 PIDFILE=/var/run/sdlog.pid
-# the size of /tmp/log/messages already copied
-MSGPOS=/tmp/sdlog_msgpos
-# seconds between the status lines, and between the copies of the syslog
+# the sizes of the logs in /tmp/log already copied, one file for each log (on the RAM disk like the logs)
+POS=/tmp/sdlog_pos
+# seconds between the status lines, and between the copies of the logs
 STATUS_INTERVAL=256
 MESSAGES_INTERVAL=10
 
@@ -54,16 +58,22 @@ status() {
   }' /proc/uptime /proc/loadavg /proc/stat /proc/meminfo /proc/net/dev /proc/net/wireless /proc/diskstats
 }
 
-# copy the lines added to the syslog since the last time (from the start after logrotate)
-messages() {
-  [ -f /tmp/log/messages ] || return
-  size=$(wc -c < /tmp/log/messages)
-  pos=$(cat $MSGPOS 2> /dev/null)
+# put the time in front of each line
+stamp() {
+  awk -v date="$(date +"%Y/%m/%d %H:%M:%S")" '{ print date " : " $0; }'
+}
+
+# added <log> <filter>: copy what was added to /tmp/log/<log> since the last time (from the start after
+# logrotate) through the filter
+added() {
+  [ -f /tmp/log/$1 ] || return
+  size=$(wc -c < /tmp/log/$1)
+  pos=$(cat ${POS}_$1 2> /dev/null)
   [ "$pos" = "" ] && pos=0
   [ $size -lt $pos ] && pos=0
   [ $size -eq $pos ] && return
-  tail -c +$((pos + 1)) /tmp/log/messages | head -c $((size - pos)) | append $DIR/messages.log
-  echo $size > $MSGPOS
+  tail -c +$((pos + 1)) /tmp/log/$1 | head -c $((size - pos)) | $2 | append $DIR/${1%.log}.log
+  echo $size > ${POS}_$1
 }
 
 loop() {
@@ -76,7 +86,9 @@ loop() {
       status | append $DIR/status.log
       next=$((up + STATUS_INTERVAL))
     fi
-    messages
+    added messages cat
+    added rtspserver.log stamp
+    added wpa_supplicant.log stamp
     sleep $MESSAGES_INTERVAL
   done
 }
@@ -85,7 +97,6 @@ case "$1" in
   start)
     [ -f $PIDFILE ] && kill -0 $(cat $PIDFILE) 2> /dev/null && exit 0
     mkdir -p $DIR
-    rm -f $MSGPOS
     loop < /dev/null > /dev/null 2>&1 &
     echo $! > $PIDFILE
   ;;
