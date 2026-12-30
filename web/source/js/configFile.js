@@ -2,7 +2,7 @@
 // hack.ini. What belongs to the camera and not to hack.ini is in the comment lines at its top.
 
 // shown by the page, but not in hack.ini (see cgi-bin/hack_ini.cgi)
-const InfoKeys = ['PRODUCT_MODEL', 'HOSTNAME', 'HWADDR', 'appver', 'ATOMHACKVER'];
+const InfoKeys = ['PRODUCT_MODEL', 'HOSTNAME', 'HWADDR', 'appver', 'ATOMHACKVER', 'HACK_INI_VERSION'];
 
 // passwords, and URLs that often contain a key
 const SecretKeys = [

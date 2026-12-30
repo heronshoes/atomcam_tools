@@ -765,22 +765,6 @@
       }, Object.assign({}, this.config));
       this.config = Object.assign({}, this.oldConfig);
 
-      // PRESET_SCHEDULE=HH:MM <cmd>|<cmd>...;HH:MM ...; (an entry without the time is kept as it is)
-      this.presetSchedule = (this.config.PRESET_SCHEDULE || '').split(';').flatMap(entry => {
-        entry = entry.trim();
-        if(entry === '') return [];
-        const m = entry.match(/^(\d?\d):([0-5]\d) +(.*)$/);
-        if(!m) return [{ time: '', commands: entry }];
-        return [{ time: `${m[1].padStart(2, '0')}:${m[2]}`, commands: m[3].trim() }];
-      });
-      // PRESET_ALIAS=<name> <cmd>|<cmd>...;<name> ...; (an entry without the name is kept as it is)
-      this.presetAlias = (this.config.PRESET_ALIAS || '').split(';').flatMap(entry => {
-        entry = entry.trim();
-        if(entry === '') return [];
-        const m = entry.match(/^([A-Za-z][A-Za-z0-9_-]*)\s+(.*)$/);
-        if(!m) return [{ name: '', commands: entry }];
-        return [{ name: m[1], commands: m[2].trim() }];
-      });
       // eslint-disable-next-line no-console
       console.log('config', this.config);
 
@@ -1028,6 +1012,23 @@
           last.detect = false;
           return array;
         }, []);
+
+        // PRESET_SCHEDULE=HH:MM <cmd>|<cmd>...;HH:MM ...; (an entry without the time is kept as it is)
+        this.presetSchedule = (this.config.PRESET_SCHEDULE || '').split(';').flatMap(entry => {
+          entry = entry.trim();
+          if(entry === '') return [];
+          const m = entry.match(/^(\d?\d):([0-5]\d) +(.*)$/);
+          if(!m) return [{ time: '', commands: entry }];
+          return [{ time: `${m[1].padStart(2, '0')}:${m[2]}`, commands: m[3].trim() }];
+        });
+        // PRESET_ALIAS=<name> <cmd>|<cmd>...;<name> ...; (an entry without the name is kept as it is)
+        this.presetAlias = (this.config.PRESET_ALIAS || '').split(';').flatMap(entry => {
+          entry = entry.trim();
+          if(entry === '') return [];
+          const m = entry.match(/^([A-Za-z][A-Za-z0-9_-]*)\s+(.*)$/);
+          if(!m) return [{ name: '', commands: entry }];
+          return [{ name: m[1], commands: m[2].trim() }];
+        });
 
         if(this.config.REBOOT_SCHEDULE) {
           const str = this.config.REBOOT_SCHEDULE.split(' ');
